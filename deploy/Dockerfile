@@ -50,7 +50,9 @@ COPY --from=builder /opt/scrabble-ml /opt/scrabble-ml
 
 ENV LD_LIBRARY_PATH=/opt/scrabble-ml/lib \
     PORT=8080 \
-    SEARCH_THREADS=4
+    SEARCH_THREADS=4 \
+    MAX_SESSIONS=64 \
+    MAX_CONCURRENT_SEARCHES=2
 
 USER scrabble
 
@@ -59,4 +61,4 @@ EXPOSE 8080
 HEALTHCHECK --interval=30s --timeout=3s --start-period=5s --retries=3 \
   CMD curl -fsS "http://127.0.0.1:${PORT}/healthz" || exit 1
 
-CMD ["sh", "-c", "exec /opt/scrabble-ml/bin/scrabble_server --host 0.0.0.0 --port ${PORT} --dict /opt/scrabble-ml/data/enable1.txt --model /opt/scrabble-ml/models/value_mlp_v35_int8.onnx --web /opt/scrabble-ml/web/index.html --search-threads ${SEARCH_THREADS}"]
+CMD ["sh", "-c", "exec /opt/scrabble-ml/bin/scrabble_server --host 0.0.0.0 --port ${PORT} --dict /opt/scrabble-ml/data/enable1.txt --model /opt/scrabble-ml/models/value_mlp_v35_int8.onnx --web /opt/scrabble-ml/web/index.html --search-threads ${SEARCH_THREADS} --max-sessions ${MAX_SESSIONS} --max-concurrent-searches ${MAX_CONCURRENT_SEARCHES}"]

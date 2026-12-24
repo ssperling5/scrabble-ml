@@ -1644,10 +1644,27 @@ function renderTopMoves(data) {
   }
 }
 
+function getSessionId() {
+  const key = "scrabble_ml_sid";
+  try {
+    let sid = sessionStorage.getItem(key);
+    if (!sid) {
+      sid = (window.crypto && crypto.randomUUID)
+        ? crypto.randomUUID()
+        : (Date.now().toString(36) + "-" + Math.random().toString(36).slice(2, 12));
+      sessionStorage.setItem(key, sid);
+    }
+    return sid;
+  } catch {
+    return "default";
+  }
+}
+
 async function api(path, body) {
+  const headers = { "X-Session-Id": getSessionId() };
   const opts = body !== undefined
-    ? { method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify(body) }
-    : { method: "GET" };
+    ? { method: "POST", headers: { ...headers, "Content-Type": "application/json" }, body: JSON.stringify(body) }
+    : { method: "GET", headers };
   const res = await fetch(path, opts);
   const data = await res.json();
   if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`);
@@ -1989,7 +2006,9 @@ async function openGcgModal(kind) {
     ta.value = "Loading...";
     modal.classList.add("open");
     try {
-      const res = await fetch("/api/export_gcg");
+      const res = await fetch("/api/export_gcg", {
+        headers: { "X-Session-Id": getSessionId() },
+      });
       ta.value = await res.text();
     } catch (e) {
       ta.value = "";
@@ -2047,7 +2066,10 @@ async function submitImportGcg() {
   try {
     const res = await fetch("/api/import_gcg", {
       method: "POST",
-      headers: {"Content-Type": "text/plain; charset=utf-8"},
+      headers: {
+        "Content-Type": "text/plain; charset=utf-8",
+        "X-Session-Id": getSessionId(),
+      },
       body: txt,
     });
     const data = await res.json();

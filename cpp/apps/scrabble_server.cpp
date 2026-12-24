@@ -324,6 +324,10 @@ struct RankedCandidate {
     int rank{0};
     bool is_played{false};
     bool is_pinned{false};
+    float opp_bingo_prob{0.0f};
+    float opp_high_score_prob{0.0f};
+    int threat_worlds{0};
+    std::vector<ThreatLane> opp_threats;
 };
 
 [[nodiscard]] inline bool same_move_srv(const Move& a, const Move& b) noexcept {
@@ -355,6 +359,36 @@ std::string serialize_move_cells(const Board& board, const Move& m) {
     return oss.str();
 }
 
+std::string serialize_threat_lane(const Board& board_ref, const ThreatLane& tl) {
+    std::ostringstream oss;
+    oss << std::fixed;
+    oss << "{"
+        << "\"dir\":\"" << (tl.dir == Direction::Down ? "D" : "A") << "\","
+        << "\"line\":" << tl.line << ","
+        << "\"hit_prob\":" << std::setprecision(4) << tl.hit_prob << ","
+        << "\"avg_score\":" << std::setprecision(1) << tl.avg_score << ","
+        << "\"max_score\":" << tl.max_score << ","
+        << "\"hits_tw\":" << (tl.hits_tw ? "true" : "false") << ","
+        << "\"has_bingo\":" << (tl.has_bingo ? "true" : "false") << ","
+        << "\"examples\":[";
+    for (size_t i = 0; i < tl.examples.size(); ++i) {
+        const auto& ex = tl.examples[i];
+        if (i > 0) oss << ",";
+        oss << "{"
+            << "\"word\":\"" << json_escape(ex.move.word_string()) << "\","
+            << "\"row\":" << static_cast<int>(ex.move.row) << ","
+            << "\"col\":" << static_cast<int>(ex.move.col) << ","
+            << "\"dir\":\"" << (ex.move.dir == Direction::Down ? "D" : "A") << "\","
+            << "\"score\":" << static_cast<int>(ex.move.score) << ","
+            << "\"hit_prob\":" << std::setprecision(4) << ex.hit_prob << ","
+            << "\"is_bingo\":" << (ex.is_bingo ? "true" : "false") << ","
+            << "\"cells\":" << serialize_move_cells(board_ref, ex.move)
+            << "}";
+    }
+    oss << "]}";
+    return oss.str();
+}
+
 std::string serialize_candidate(const Board& board, const RankedCandidate& rc) {
     std::ostringstream oss;
     oss << std::fixed << std::setprecision(4);
@@ -376,8 +410,22 @@ std::string serialize_candidate(const Board& board, const RankedCandidate& rc) {
         << "\"rank\":" << rc.rank << ","
         << "\"is_played\":" << (rc.is_played ? "true" : "false") << ","
         << "\"is_pinned\":" << (rc.is_pinned ? "true" : "false") << ","
-        << "\"cells\":" << serialize_move_cells(board, rc.move)
-        << "}";
+        << "\"opp_bingo_prob\":" << std::setprecision(4) << rc.opp_bingo_prob << ","
+        << "\"opp_high_score_prob\":" << rc.opp_high_score_prob << ","
+        << "\"threat_worlds\":" << rc.threat_worlds << ","
+        << "\"cells\":" << serialize_move_cells(board, rc.move) << ","
+        << "\"opp_threats\":[";
+    if (!rc.opp_threats.empty()) {
+        Board board_after = board;
+        if (!rc.move.is_pass && !rc.move.is_exchange && rc.move.word_len > 0) {
+            board_after.apply_move(rc.move);
+        }
+        for (size_t i = 0; i < rc.opp_threats.size(); ++i) {
+            if (i > 0) oss << ",";
+            oss << serialize_threat_lane(board_after, rc.opp_threats[i]);
+        }
+    }
+    oss << "]}";
     return oss.str();
 }
 
@@ -1103,14 +1151,16 @@ private:
                     out.ranked.push_back({
                         r.move, lv.to_string(), r.p_win_1ply, r.p_win_2ply,
                         r.avg_opp_score, r.avg_spread_2ply,
-                        static_cast<int>(i + 1), is_pl, is_pn
+                        static_cast<int>(i + 1), is_pl, is_pn,
+                        r.opp_bingo_prob, r.opp_high_score_prob, r.threat_worlds, r.opp_threats
                     });
                 } else if (is_pl || is_pn) {
                     const Rack lv = st.leave_after_move(mover, r.move);
                     out.extra_moves.push_back({
                         r.move, lv.to_string(), r.p_win_1ply, r.p_win_2ply,
                         r.avg_opp_score, r.avg_spread_2ply,
-                        static_cast<int>(i + 1), is_pl, is_pn
+                        static_cast<int>(i + 1), is_pl, is_pn,
+                        r.opp_bingo_prob, r.opp_high_score_prob, r.threat_worlds, r.opp_threats
                     });
                 }
             }
@@ -1266,6 +1316,13 @@ private:
             }
         }
 
+        // Compute direct opponent threats on current board (~3-5 ms, reusing Bayesian worlds!)
+        SearchConfig threat_cfg;
+        threat_cfg.search_threads = search_threads_;
+        const DirectThreatReport direct_threats =
+            SearchEvaluator(*movegen_, *onnx_eval_, threat_cfg)
+                .analyze_direct_threats(sess.state, belief.worlds, belief.active);
+
         std::ostringstream oss;
         oss << std::fixed << std::setprecision(1);
         oss << "{"
@@ -1287,6 +1344,18 @@ private:
         for (size_t i = 0; i < kAlphabetSize + 1; ++i) {
             if (i > 0) oss << ",";
             oss << belief.tile_on_opp_prob[i];
+        }
+        oss << "]},\"direct_threats\":{"
+            << "\"worlds\":" << direct_threats.worlds << ","
+            << "\"exact\":" << (direct_threats.exact ? "true" : "false") << ","
+            << "\"bayesian_active\":" << (direct_threats.bayesian_active ? "true" : "false") << ","
+            << "\"avg_opp_score\":" << std::setprecision(1) << direct_threats.avg_opp_score << ","
+            << "\"bingo_prob\":" << std::setprecision(4) << direct_threats.bingo_prob << ","
+            << "\"high_score_prob\":" << direct_threats.high_score_prob << ","
+            << "\"lanes\":[";
+        for (size_t i = 0; i < direct_threats.lanes.size(); ++i) {
+            if (i > 0) oss << ",";
+            oss << serialize_threat_lane(sess.state.board, direct_threats.lanes[i]);
         }
         oss << "]},\"pin_error\":\"" << json_escape(ev.pin_error) << "\",\"top_moves\":[";
         for (size_t i = 0; i < ev.ranked.size(); ++i) {

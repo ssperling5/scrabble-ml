@@ -14,14 +14,17 @@
 namespace scrabble {
 namespace {
 
-std::filesystem::path find_model(const char* name) {
-    const std::array<std::filesystem::path, 3> candidates = {
-        std::filesystem::path("models") / name,
-        std::filesystem::path("..") / "models" / name,
-        std::filesystem::path("../..") / "models" / name,
-    };
-    for (const auto& p : candidates) {
-        if (std::filesystem::exists(p)) return p;
+std::filesystem::path find_model(const char* name = "value_mlp_v35_int8.onnx") {
+    for (const char* try_name : {name, "value_mlp_v35_int8.onnx", "value_mlp_int8.onnx", "value_mlp.onnx"}) {
+        if (!try_name) continue;
+        const std::array<std::filesystem::path, 3> candidates = {
+            std::filesystem::path("models") / try_name,
+            std::filesystem::path("..") / "models" / try_name,
+            std::filesystem::path("../..") / "models" / try_name,
+        };
+        for (const auto& p : candidates) {
+            if (std::filesystem::exists(p)) return p;
+        }
     }
     return {};
 }
@@ -227,6 +230,83 @@ TEST(SearchTest, ThreeStagePreEndgameScreensAllMovesDeterministicallyWithForcedC
         }
     }
     EXPECT_TRUE(found_forced);
+}
+
+TEST(SearchTest, DirectAndCounterplayThreatsTrackOpponentRepliesDeterministically) {
+    const auto model_path = find_model();
+    if (model_path.empty()) {
+        GTEST_SKIP() << "ONNX model not found";
+    }
+
+    Gaddag gaddag;
+    for (const char* w : {
+             "QI", "ZA", "CAT", "ACT", "CAR", "ARC", "ART", "RAT", "TAR", "AT", "TA",
+             "CART", "STAR", "RATS", "TARS", "ARTS", "CARE", "RACE", "RATE", "TEAR", "TARE",
+             "CRATE", "TRACE", "REACT", "CATER", "REACTS", "TRACES", "CRATES", "CARETS", "CASTER"}) {
+        gaddag.insert(w);
+    }
+    MoveGenerator movegen(gaddag);
+    OnnxValueEvaluator leaf(model_path);
+
+    GameState state(77);
+    // Place CAT across row 7 so opponent already has direct hooks on the board
+    Move open{};
+    open.row = 7;
+    open.col = 7;
+    open.dir = Direction::Across;
+    open.word_len = 3;
+    open.tiles_placed = 3;
+    open.tiles[0] = tile_from_char('C');
+    open.tiles[1] = tile_from_char('A');
+    open.tiles[2] = tile_from_char('T');
+    state.board.apply_move(open);
+
+    state.racks[0] = Rack::from_string("AERS");
+    state.racks[1] = Rack::from_string("CERST");
+    state.scores = {120, 110};
+
+    std::vector<Move> moves;
+    movegen.generate_moves(state.board, state.racks[0], moves);
+    ASSERT_FALSE(moves.empty());
+
+    // 1. Midgame (bag > 0): verify 1T vs 4T deterministic Direct Threats + Counterplay Threats
+    SearchConfig cfg1;
+    cfg1.top_m = 4;
+    cfg1.num_samples = 8;
+    cfg1.plies = 2;
+    cfg1.search_threads = 1;
+    cfg1.use_bayesian_inference = false;
+
+    SearchConfig cfg4 = cfg1;
+    cfg4.search_threads = 4;
+
+    const auto dt1 = SearchEvaluator(movegen, leaf, cfg1).analyze_direct_threats(state);
+    const auto dt4 = SearchEvaluator(movegen, leaf, cfg4).analyze_direct_threats(state);
+    EXPECT_EQ(dt1.worlds, 64);
+    EXPECT_FALSE(dt1.exact);
+    ASSERT_EQ(dt1.lanes.size(), dt4.lanes.size());
+    EXPECT_FALSE(dt1.lanes.empty());
+    EXPECT_NEAR(dt1.avg_opp_score, dt4.avg_opp_score, 1e-5f);
+    for (size_t i = 0; i < dt1.lanes.size(); ++i) {
+        EXPECT_EQ(dt1.lanes[i].dir, dt4.lanes[i].dir);
+        EXPECT_EQ(dt1.lanes[i].line, dt4.lanes[i].line);
+        EXPECT_NEAR(dt1.lanes[i].hit_prob, dt4.lanes[i].hit_prob, 1e-5f);
+        EXPECT_FALSE(dt1.lanes[i].examples.empty());
+    }
+
+    const auto cp1 = SearchEvaluator(movegen, leaf, cfg1).analyze_moves(state, moves);
+    ASSERT_FALSE(cp1.empty());
+    EXPECT_EQ(cp1[0].threat_worlds, 8);
+    EXPECT_FALSE(cp1[0].opp_threats.empty());
+
+    // 2. Empty-bag exact mode: Direct Threats should report exact=true, worlds=1, hit_prob=1.0
+    std::array<uint8_t, kAlphabetSize + 1> empty_bag{};
+    state.bag = TileBag::from_counts(empty_bag, 1);
+    const auto dt_exact = SearchEvaluator(movegen, leaf, cfg1).analyze_direct_threats(state);
+    EXPECT_TRUE(dt_exact.exact);
+    EXPECT_EQ(dt_exact.worlds, 1);
+    ASSERT_FALSE(dt_exact.lanes.empty());
+    EXPECT_FLOAT_EQ(dt_exact.lanes[0].hit_prob, 1.0f);
 }
 
 }  // namespace

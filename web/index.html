@@ -194,6 +194,118 @@
     box-shadow: 0 0 10px rgba(16, 185, 129, 0.45);
     z-index: 4;
   }
+  .tile.threat-ghost {
+    background: rgba(239, 68, 68, 0.38);
+    border: 1.5px dashed #f87171;
+    color: #fef2f2;
+    box-shadow: 0 0 11px rgba(239, 68, 68, 0.58);
+    z-index: 5;
+  }
+  .threat-summary {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    align-items: center;
+    margin-bottom: 8px;
+    font-size: 0.74rem;
+    color: var(--muted);
+  }
+  .threat-stat {
+    background: rgba(15, 23, 42, 0.7);
+    border: 1px solid #334155;
+    border-radius: 6px;
+    padding: 3px 8px;
+    font-variant-numeric: tabular-nums;
+  }
+  .threat-stat b { color: var(--text); }
+  .threat-stat.danger { border-color: rgba(248, 113, 113, 0.45); color: #fecaca; }
+  .threat-stat.danger b { color: #f87171; }
+  .threat-list {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+  }
+  .threat-lane {
+    background: rgba(15, 23, 42, 0.55);
+    border: 1px solid #334155;
+    border-left: 3px solid #ef4444;
+    border-radius: 7px;
+    padding: 7px 10px;
+    transition: background 0.12s, border-color 0.12s;
+  }
+  .threat-lane:hover {
+    background: rgba(239, 68, 68, 0.08);
+    border-color: rgba(248, 113, 113, 0.55);
+  }
+  .threat-lane-hdr {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    font-size: 0.78rem;
+    margin-bottom: 5px;
+  }
+  .threat-lane-title {
+    font-weight: 700;
+    color: #f8fafc;
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+  }
+  .threat-tag {
+    font-size: 0.64rem;
+    font-weight: 700;
+    padding: 1px 5px;
+    border-radius: 4px;
+    text-transform: uppercase;
+    letter-spacing: 0.03em;
+  }
+  .threat-tag.tw { background: rgba(239, 68, 68, 0.22); color: #fca5a5; border: 1px solid rgba(248, 113, 113, 0.45); }
+  .threat-tag.bingo { background: rgba(192, 132, 252, 0.22); color: #e9d5ff; border: 1px solid rgba(192, 132, 252, 0.45); }
+  .threat-pills {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 5px;
+  }
+  .threat-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    font-size: 0.74rem;
+    padding: 3px 8px;
+    border-radius: 5px;
+    background: rgba(30, 41, 59, 0.85);
+    border: 1px solid #475569;
+    color: #e2e8f0;
+    cursor: pointer;
+    transition: all 0.12s;
+  }
+  .threat-pill:hover {
+    background: rgba(239, 68, 68, 0.22);
+    border-color: #f87171;
+    color: #fff;
+  }
+  .threat-pill .tp-pts { color: #fca5a5; font-weight: 700; }
+  .threat-pill .tp-pos { color: var(--muted); font-size: 0.69rem; }
+  .counterplay-box {
+    margin-top: 10px;
+    padding: 10px 11px;
+    border-radius: 8px;
+    background: rgba(127, 29, 29, 0.16);
+    border: 1px solid rgba(248, 113, 113, 0.38);
+  }
+  .counterplay-hdr {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 6px;
+    margin-bottom: 7px;
+    font-size: 0.76rem;
+    color: #fecaca;
+  }
+  .cp-radio-col { width: 24px; text-align: center; }
+  .cp-radio-col input[type="radio"] { accent-color: #f87171; cursor: pointer; }
   .tile .pts {
     position: absolute;
     bottom: 1px;
@@ -862,6 +974,10 @@
                title="Bayesian Opponent Rack Inference (SIR): weight sampled opponent racks by likelihood of their previous move">
           <input type="checkbox" id="bayes-toggle" checked onchange="refreshAnalysis()" /> Bayesian Read
         </label>
+        <label class="ctrl-group" style="cursor:pointer;"
+               title="Show opponent counterplay threats per recommended move (select a radio button and hover threats to preview in red)">
+          <input type="checkbox" id="counterplay-toggle" onchange="onCounterplayToggle()" /> Counterplay
+        </label>
         <div class="ctrl-group" style="margin-left:auto;">
           <button class="ghost-btn" onclick="openGcgModal('import')" title="Import Quackle / Woogles.io / Cross-Tables .gcg">Import .gcg</button>
           <button class="ghost-btn" onclick="openGcgModal('export')" title="Export current game as .gcg">Export .gcg</button>
@@ -875,6 +991,7 @@
         <button class="tab-btn active" id="tab-ai" onclick="switchTab('ai')">Top-5 AI Inspector (Hover to Preview)</button>
         <button class="tab-btn" id="tab-legal" onclick="switchTab('legal')">Legal Moves Explorer</button>
         <button class="tab-btn" id="tab-log" onclick="switchTab('log')">Move Log</button>
+        <button class="tab-btn" id="tab-threats" onclick="switchTab('threats')">Threats</button>
       </div>
 
       <div id="pane-ai">
@@ -890,6 +1007,7 @@
         <table>
           <thead>
             <tr>
+              <th id="th-cp-radio" class="cp-radio-col" style="display:none;" title="Select candidate to inspect opponent counterplay threats">⚠</th>
               <th>#</th>
               <th>Word</th>
               <th>Pos</th>
@@ -901,9 +1019,17 @@
             </tr>
           </thead>
           <tbody id="tbody-ai">
-            <tr><td colspan="8" style="color:var(--muted);text-align:center;padding:16px;">Click "Analyze Top-5" to inspect candidate moves &amp; hover to preview on board.</td></tr>
+            <tr><td colspan="9" style="color:var(--muted);text-align:center;padding:16px;">Click "Analyze Top-5" to inspect candidate moves &amp; hover to preview on board.</td></tr>
           </tbody>
         </table>
+        </div>
+        <div id="counterplay-box" class="counterplay-box" style="display:none;">
+          <div class="counterplay-hdr">
+            <span id="counterplay-title"><b>Counterplay Threats</b> — select a candidate move above</span>
+            <span id="counterplay-meta" style="color:var(--muted);font-size:0.72rem;">Hover any threat to preview your move (green) + opponent reply (red)</span>
+          </div>
+          <div id="counterplay-summary" class="threat-summary"></div>
+          <div id="counterplay-list" class="threat-list"></div>
         </div>
       </div>
 
@@ -955,6 +1081,18 @@
             </thead>
             <tbody id="tbody-log"></tbody>
           </table>
+        </div>
+      </div>
+
+      <div id="pane-threats" style="display:none;">
+        <div style="font-size:0.74rem;color:var(--muted);margin-bottom:8px;">
+          Top plays your opponent threatens <b>on the current board</b> (hover any threat to preview in crimson red).
+        </div>
+        <div id="threats-summary" class="threat-summary"></div>
+        <div class="scroll-box" style="max-height:310px;">
+          <div id="threats-list" class="threat-list">
+            <div style="color:var(--muted);text-align:center;padding:16px;font-size:0.8rem;">Run analysis to inspect direct opponent threats.</div>
+          </div>
         </div>
       </div>
     </div>
@@ -1052,6 +1190,10 @@ const BONUS_GRID = buildBonusGrid();
 
 let gameState = null;
 let ghostCells = [];
+let threatGhostCells = [];
+let lastAnalysisData = null;
+let lastCandidateList = [];
+let selectedCounterplayIdx = 0;
 let autoTimer = null;
 let aiBusy = false;
 let selectedCell = {r: 7, c: 7};
@@ -1159,6 +1301,10 @@ function renderBoard() {
   for (const [r, c, ch, isNew] of ghostCells) {
     if (isNew) ghostMap.set(`${r},${c}`, ch);
   }
+  const threatMap = new Map();
+  for (const [r, c, ch, isNew] of threatGhostCells) {
+    if (isNew) threatMap.set(`${r},${c}`, ch);
+  }
   const dirArrow = document.getElementById("in-dir").value === "D" ? "↓" : "→";
 
   for (let r = 0; r < 15; r++) {
@@ -1170,7 +1316,12 @@ function renderBoard() {
       el.classList.toggle("selected", selectedCell.r === r && selectedCell.c === c);
       el.dataset.dir = dirArrow;
 
-      if (ghostMap.has(key)) {
+      if (threatMap.has(key)) {
+        const tch = threatMap.get(key);
+        const isBlank = tch >= 'a' && tch <= 'z';
+        const pts = isBlank ? 0 : (LETTER_PTS[tch.toUpperCase()] || 0);
+        el.innerHTML = `<div class="tile threat-ghost">${tch.toUpperCase()}<span class="pts">${pts}</span></div>`;
+      } else if (ghostMap.has(key)) {
         const gch = ghostMap.get(key);
         const isBlank = gch >= 'a' && gch <= 'z';
         const pts = isBlank ? 0 : (LETTER_PTS[gch.toUpperCase()] || 0);
@@ -1564,7 +1715,147 @@ function renderState() {
   renderMoveLog();
 }
 
+function renderThreatLanes(containerEl, lanes, isExact, baseGhostCells) {
+  containerEl.innerHTML = "";
+  if (!lanes || !lanes.length) {
+    containerEl.innerHTML = `<div style="color:var(--muted);text-align:center;padding:12px;font-size:0.78rem;">No high-impact opponent plays detected.</div>`;
+    return;
+  }
+  lanes.forEach(lane => {
+    const div = document.createElement("div");
+    div.className = "threat-lane";
+    const laneLbl = lane.dir === "D" ? `Col ${lane.line} Down` : `Row ${lane.line} Across`;
+    const tags =
+      (lane.hits_tw ? `<span class="threat-tag tw">TW</span>` : "") +
+      (lane.has_bingo ? `<span class="threat-tag bingo">BINGO</span>` : "");
+    const probTxt = isExact ? `<b>100%</b> (exact)` : `<b>${(lane.hit_prob * 100).toFixed(0)}%</b> of worlds`;
+    const scoreTxt = isExact
+      ? `<b>+${lane.max_score}</b>`
+      : `avg <b>+${lane.avg_score.toFixed(0)}</b> · max <b>+${lane.max_score}</b>`;
+
+    div.innerHTML = `
+      <div class="threat-lane-hdr">
+        <span class="threat-lane-title">${laneLbl}${tags}</span>
+        <span style="color:var(--muted);font-variant-numeric:tabular-nums;">${probTxt} · ${scoreTxt}</span>
+      </div>
+      <div class="threat-pills"></div>
+    `;
+
+    const pillsWrap = div.querySelector(".threat-pills");
+    const examples = lane.examples || [];
+    const previewExample = (ex) => {
+      ghostCells = baseGhostCells || [];
+      threatGhostCells = (ex && ex.cells) ? ex.cells : [];
+      renderBoard();
+    };
+    const clearPreview = () => {
+      ghostCells = [];
+      threatGhostCells = [];
+      renderBoard();
+    };
+
+    if (examples.length) {
+      div.onmouseenter = () => previewExample(examples[0]);
+      div.onmouseleave = clearPreview;
+    }
+
+    examples.forEach(ex => {
+      const pill = document.createElement("span");
+      pill.className = "threat-pill";
+      const exPos = `(${ex.row},${ex.col}) ${ex.dir}`;
+      const exBingo = ex.is_bingo ? ` <span style="color:#d8b4fe;font-size:0.66rem;">★</span>` : "";
+      pill.innerHTML = `<b>${ex.word}</b>${exBingo} <span class="tp-pos">${exPos}</span> <span class="tp-pts">+${ex.score}</span>`;
+      pill.onmouseenter = (ev) => { ev.stopPropagation(); previewExample(ex); };
+      pill.onmouseleave = (ev) => { ev.stopPropagation(); clearPreview(); };
+      pillsWrap.appendChild(pill);
+    });
+
+    containerEl.appendChild(div);
+  });
+}
+
+function renderDirectThreats(dt) {
+  const sumEl = document.getElementById("threats-summary");
+  const listEl = document.getElementById("threats-list");
+  if (!dt || !dt.worlds) {
+    sumEl.innerHTML = "";
+    listEl.innerHTML = `<div style="color:var(--muted);text-align:center;padding:14px;font-size:0.78rem;">No opponent threats available for this state.</div>`;
+    return;
+  }
+  const srcLbl = dt.exact
+    ? `Exact (bag = 0)`
+    : (dt.bayesian_active ? `${dt.worlds} Bayesian worlds` : `${dt.worlds} Uniform worlds`);
+  const bingoPct = (dt.bingo_prob * 100).toFixed(0);
+  const highPct = (dt.high_score_prob * 100).toFixed(0);
+  sumEl.innerHTML = `
+    <span class="threat-stat"><b>${srcLbl}</b></span>
+    <span class="threat-stat ${dt.bingo_prob >= 0.15 ? 'danger' : ''}">Bingo risk: <b>${bingoPct}%</b></span>
+    <span class="threat-stat ${dt.high_score_prob >= 0.45 ? 'danger' : ''}">35+ pt risk: <b>${highPct}%</b></span>
+    <span class="threat-stat">Avg opp reply: <b>+${dt.avg_opp_score.toFixed(1)}</b></span>
+  `;
+  renderThreatLanes(listEl, dt.lanes || [], dt.exact, []);
+}
+
+function onCounterplayToggle() {
+  if (lastAnalysisData) {
+    renderTopMoves(lastAnalysisData);
+  } else {
+    renderCounterplayBox();
+  }
+}
+
+function selectCounterplayCandidate(idx) {
+  selectedCounterplayIdx = idx;
+  renderCounterplayBox();
+}
+
+function renderCounterplayBox() {
+  const enabled = document.getElementById("counterplay-toggle").checked;
+  const box = document.getElementById("counterplay-box");
+  const thRadio = document.getElementById("th-cp-radio");
+  thRadio.style.display = enabled ? "" : "none";
+  if (!enabled) {
+    box.style.display = "none";
+    return;
+  }
+  box.style.display = "block";
+  const titleEl = document.getElementById("counterplay-title");
+  const sumEl = document.getElementById("counterplay-summary");
+  const listEl = document.getElementById("counterplay-list");
+
+  if (!lastCandidateList.length) {
+    titleEl.innerHTML = `<b>Counterplay Threats</b> — run Analyze to inspect candidate moves`;
+    sumEl.innerHTML = "";
+    listEl.innerHTML = "";
+    return;
+  }
+  if (selectedCounterplayIdx < 0 || selectedCounterplayIdx >= lastCandidateList.length) {
+    selectedCounterplayIdx = 0;
+  }
+  const m = lastCandidateList[selectedCounterplayIdx];
+  const posLbl = m.is_exchange ? "SWAP" : (m.is_pass ? "PASS" : `(${m.row},${m.col}) ${m.dir}`);
+  titleEl.innerHTML = `<b>Counterplay vs. ${m.word}</b> <span style="color:#fca5a5;">${posLbl} (+${m.score})</span>`;
+
+  const w = m.threat_worlds || 0;
+  const isExact = w === 1 && gameState && gameState.bag_remaining === 0;
+  if (!w) {
+    sumEl.innerHTML = "";
+    listEl.innerHTML = `<div style="color:var(--muted);text-align:center;padding:10px;font-size:0.76rem;">No opponent counterplay (game ends on this play, or 1-ply bot selected).</div>`;
+    return;
+  }
+  const bingoPct = ((m.opp_bingo_prob || 0) * 100).toFixed(0);
+  const highPct = ((m.opp_high_score_prob || 0) * 100).toFixed(0);
+  sumEl.innerHTML = `
+    <span class="threat-stat"><b>${isExact ? 'Exact (bag = 0)' : w + ' worlds'}</b></span>
+    <span class="threat-stat ${(m.opp_bingo_prob || 0) >= 0.15 ? 'danger' : ''}">Opp Bingo: <b>${bingoPct}%</b></span>
+    <span class="threat-stat ${(m.opp_high_score_prob || 0) >= 0.45 ? 'danger' : ''}">Opp 35+: <b>${highPct}%</b></span>
+    <span class="threat-stat">Avg Opp: <b>+${(m.avg_opp_score || 0).toFixed(1)}</b></span>
+  `;
+  renderThreatLanes(listEl, m.opp_threats || [], isExact, m.cells || []);
+}
+
 function renderTopMoves(data) {
+  lastAnalysisData = data;
   document.getElementById("stat-movegen").textContent = fmtUs(data.movegen_us);
   document.getElementById("stat-eval").textContent = fmtUs(data.eval_us);
   document.getElementById("stat-legal").textContent = data.legal_count ?? "—";
@@ -1573,6 +1864,12 @@ function renderTopMoves(data) {
     lastBayesian = data.bayesian;
     if (gameState) renderUnseen();
   }
+  if (data.direct_threats !== undefined) {
+    renderDirectThreats(data.direct_threats);
+  }
+
+  const cpEnabled = document.getElementById("counterplay-toggle").checked;
+  document.getElementById("th-cp-radio").style.display = cpEnabled ? "" : "none";
 
   const tb = document.getElementById("tbody-ai");
   const pinErrEl = document.getElementById("pin-error");
@@ -1585,15 +1882,19 @@ function renderTopMoves(data) {
 
   const moves = data.top_moves || [];
   const extras = data.extra_moves || [];
+  lastCandidateList = [...moves, ...extras];
+  if (selectedCounterplayIdx >= lastCandidateList.length) selectedCounterplayIdx = 0;
+
   if (!moves.length && !extras.length) {
-    tb.innerHTML = `<tr><td colspan="8" style="color:var(--muted);text-align:center;padding:14px;">No legal moves (PASS).</td></tr>`;
+    tb.innerHTML = `<tr><td colspan="${cpEnabled ? 9 : 8}" style="color:var(--muted);text-align:center;padding:14px;">No legal moves (PASS).</td></tr>`;
+    renderCounterplayBox();
     return;
   }
 
   const isEndgame = data.bot_name && data.bot_name.startsWith("EndgameSolver");
   const isPreEg = data.bot_name && data.bot_name.startsWith("PreEndgame");
 
-  const makeRow = (m, fallbackIdx) => {
+  const makeRow = (m, candIdx) => {
     const tr = document.createElement("tr");
     tr.className = "move-row" + (m.is_played ? " played-row" : (m.is_pinned ? " pinned-row" : ""));
     const delta = (m.p_win_2ply - m.p_win_1ply) * 100;
@@ -1616,8 +1917,12 @@ function renderTopMoves(data) {
     const badges =
       (m.is_played ? `<span class="played-badge" title="Move actually played at this ply">PLAYED</span>` : "") +
       (m.is_pinned ? `<span class="pinned-badge" title="User-evaluated pinned move">EVAL</span>` : "");
-    const rankLbl = m.rank && m.rank > 0 ? m.rank : (fallbackIdx + 1);
+    const rankLbl = m.rank && m.rank > 0 ? m.rank : (candIdx + 1);
+    const radioTd = cpEnabled
+      ? `<td class="cp-radio-col" onclick="event.stopPropagation();"><input type="radio" name="cp-cand" ${candIdx === selectedCounterplayIdx ? 'checked' : ''} onchange="selectCounterplayCandidate(${candIdx})" title="Inspect opponent counterplay threats after ${m.word}" /></td>`
+      : "";
     tr.innerHTML = `
+      ${radioTd}
       <td>${rankLbl}</td>
       <td class="word-cell">${m.word}${badges}</td>
       <td>${posHtml}</td>
@@ -1627,8 +1932,8 @@ function renderTopMoves(data) {
       <td><b>${(m.p_win_2ply * 100).toFixed(1)}%</b>${deltaHtml}</td>
       <td style="color:var(--muted);">${thirdCol}</td>
     `;
-    tr.onmouseenter = () => { ghostCells = m.cells || []; renderBoard(); };
-    tr.onmouseleave = () => { ghostCells = []; renderBoard(); };
+    tr.onmouseenter = () => { threatGhostCells = []; ghostCells = m.cells || []; renderBoard(); };
+    tr.onmouseleave = () => { ghostCells = []; threatGhostCells = []; renderBoard(); };
     tr.onclick = () => playCandidateMove(m);
     return tr;
   };
@@ -1638,10 +1943,11 @@ function renderTopMoves(data) {
   if (extras.length) {
     const divTr = document.createElement("tr");
     divTr.className = "divider-row";
-    divTr.innerHTML = `<td colspan="8">Played / Evaluated Move(s) Outside Top ${moves.length} — Evaluated on Identical Worlds</td>`;
+    divTr.innerHTML = `<td colspan="${cpEnabled ? 9 : 8}">Played / Evaluated Move(s) Outside Top ${moves.length} — Evaluated on Identical Worlds</td>`;
     tb.appendChild(divTr);
     extras.forEach((m, i) => tb.appendChild(makeRow(m, moves.length + i)));
   }
+  renderCounterplayBox();
 }
 
 function getSessionId() {
@@ -1681,6 +1987,8 @@ async function newGame(randomSeed) {
   stopAutoPlay();
   showError("");
   ghostCells = [];
+  threatGhostCells = [];
+  selectedCounterplayIdx = 0;
   queuedDraws = [];
   lastBayesian = null;
   resetPinState();
@@ -1749,6 +2057,8 @@ async function stepAiMove() {
   aiBusy = true;
   showError("");
   ghostCells = [];
+  threatGhostCells = [];
+  selectedCounterplayIdx = 0;
   try {
     const reshuffle_bag = document.getElementById("reshuffle-branch-toggle").checked;
     const force_draw = queuedDraws.join("");
@@ -1777,6 +2087,8 @@ async function playCandidateMove(m) {
   if (!gameState || gameState.game_over) return;
   showError("");
   ghostCells = [];
+  threatGhostCells = [];
+  selectedCounterplayIdx = 0;
   selectedSwapIndices.clear();
   try {
     const reshuffle_bag = document.getElementById("reshuffle-branch-toggle").checked;
@@ -1826,6 +2138,8 @@ async function playPass() {
   if (!gameState || gameState.game_over) return;
   showError("");
   ghostCells = [];
+  threatGhostCells = [];
+  selectedCounterplayIdx = 0;
   const reshuffle_bag = document.getElementById("reshuffle-branch-toggle").checked;
   const res = await api("/api/play_move", { pass: true, reshuffle_bag });
   gameState = res.state;
@@ -1858,7 +2172,10 @@ async function loadLegalMoves() {
 
 function switchTab(tab) {
   activeTab = tab;
-  ["ai", "legal", "log"].forEach(t => {
+  ghostCells = [];
+  threatGhostCells = [];
+  renderBoard();
+  ["ai", "legal", "log", "threats"].forEach(t => {
     document.getElementById("tab-" + t).classList.toggle("active", t === tab);
     document.getElementById("pane-" + t).style.display = t === tab ? "block" : "none";
   });
@@ -1933,6 +2250,8 @@ async function returnToMainline(ply) {
   stopAutoPlay();
   showError("");
   ghostCells = [];
+  threatGhostCells = [];
+  selectedCounterplayIdx = 0;
   selectedSwapIndices.clear();
   queuedDraws = [];
   lastBayesian = null;
@@ -1955,6 +2274,8 @@ async function gotoPly(ply, openInspector) {
   stopAutoPlay();
   showError("");
   ghostCells = [];
+  threatGhostCells = [];
+  selectedCounterplayIdx = 0;
   selectedSwapIndices.clear();
   queuedDraws = [];
   lastBayesian = null;

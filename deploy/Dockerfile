@@ -9,7 +9,7 @@ FROM almalinux:9 AS builder
 
 RUN dnf install -y dnf-plugins-core && \
     dnf config-manager --set-enabled crb && \
-    dnf install -y gcc-c++ cmake ninja-build git curl tar && \
+    dnf install -y gcc-c++ cmake ninja-build git tar && \
     dnf clean all
 
 WORKDIR /src
@@ -33,7 +33,7 @@ RUN cmake -S cpp -B cpp/build -G Ninja \
 
 RUN mkdir -p /opt/scrabble-ml/bin /opt/scrabble-ml/lib /opt/scrabble-ml/data /opt/scrabble-ml/models /opt/scrabble-ml/web && \
     cp cpp/build/scrabble_server /opt/scrabble-ml/bin/ && \
-    cp -a cpp/build/_deps/onnxruntime_sdk-src/lib/libonnxruntime.so* /opt/scrabble-ml/lib/ && \
+    cp -a cpp/build/_deps/onnxruntime_sdk-src/lib/libonnxruntime*.so* /opt/scrabble-ml/lib/ && \
     cp data/enable1.txt /opt/scrabble-ml/data/ && \
     cp models/value_mlp_v35_int8.onnx /opt/scrabble-ml/models/ && \
     cp web/index.html /opt/scrabble-ml/web/

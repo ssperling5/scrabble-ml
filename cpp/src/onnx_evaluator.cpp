@@ -54,6 +54,10 @@ struct OnnxValueEvaluator::Impl {
         opts.SetInterOpNumThreads(std::max(1, cfg.inter_op_threads));
         opts.SetExecutionMode(ExecutionMode::ORT_SEQUENTIAL);
         opts.SetGraphOptimizationLevel(GraphOptimizationLevel::ORT_ENABLE_ALL);
+        // Disable ORT busy-wait spinning so parallel search workers on shared cloud vCPUs
+        // don't burn CFS quota or contend on spinlocks across tiny MLP batches.
+        opts.AddConfigEntry("session.intra_op.allow_spinning", "0");
+        opts.AddConfigEntry("session.inter_op.allow_spinning", "0");
 
         session = Ort::Session(shared_ort_env(), model_path.c_str(), opts);
 

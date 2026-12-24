@@ -8,6 +8,7 @@ set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
 
 option(SCRABBLE_BUILD_TESTS "Build GoogleTest unit test suite" ON)
 option(SCRABBLE_NATIVE_OPT "Enable -march=native in Release builds" ON)
+option(SCRABBLE_X86_V3_OPT "Enable portable -march=x86-64-v3 (AVX2/FMA/BMI2) when native opt is off" OFF)
 option(SCRABBLE_WITH_ONNXRUNTIME "Enable C++ ONNX Runtime neural move evaluator" ON)
 set(ONNXRUNTIME_VERSION "1.32.0" CACHE STRING "ONNX Runtime C++ SDK version to fetch if ONNXRUNTIME_ROOT is unset")
 set(ONNXRUNTIME_ROOT "" CACHE PATH "Optional path to a preinstalled ONNX Runtime C++ SDK directory")
@@ -79,6 +80,8 @@ target_compile_options(scrabble_core PRIVATE
 
 if(SCRABBLE_NATIVE_OPT AND (CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang"))
     target_compile_options(scrabble_core PRIVATE $<$<CONFIG:Release>:-march=native>)
+elseif(SCRABBLE_X86_V3_OPT AND (CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang") AND (CMAKE_SYSTEM_PROCESSOR MATCHES "x86_64|AMD64"))
+    target_compile_options(scrabble_core PRIVATE $<$<CONFIG:Release>:-march=x86-64-v3>)
 endif()
 
 function(scrabble_configure_runtime_rpath target_name)

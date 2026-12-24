@@ -23,11 +23,12 @@ RUN if [ ! -f data/enable1.txt ]; then \
       curl -fsSL "https://raw.githubusercontent.com/dolph/dictionary/master/enable1.txt" -o data/enable1.txt; \
     fi
 
-# Portable -O3 Release build (disables -march=native so container runs on any x86_64 host)
+# Portable AVX2/FMA/BMI2 Release build (runs on modern x86_64 cloud hosts like Fly.io EPYC/Xeon)
 RUN cmake -S cpp -B cpp/build -G Ninja \
       -DCMAKE_BUILD_TYPE=Release \
       -DSCRABBLE_BUILD_TESTS=OFF \
       -DSCRABBLE_NATIVE_OPT=OFF \
+      -DSCRABBLE_X86_V3_OPT=ON \
       -DSCRABBLE_WITH_ONNXRUNTIME=ON && \
     cmake --build cpp/build --target scrabble_server
 

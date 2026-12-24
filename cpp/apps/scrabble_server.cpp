@@ -480,7 +480,9 @@ public:
 
         OnnxEvaluatorConfig ocfg;
         ocfg.name = "ValueMLP(" + model_path.stem().string() + ")";
-        ocfg.intra_op_threads = std::min(4, std::max(1, search_threads));
+        // Keep ORT intra-op single-threaded: SearchEvaluator already parallelizes across (ci, k),
+        // avoiding search_threads x intra_op_threads oversubscription on shared cloud vCPUs.
+        ocfg.intra_op_threads = 1;
         onnx_eval_ = std::make_unique<OnnxValueEvaluator>(model_path, std::move(ocfg));
 
         // Pre-initialize the default session for single-client/CLI callers

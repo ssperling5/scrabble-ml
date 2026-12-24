@@ -13,7 +13,7 @@ primary_region = 'iad'
   MAX_CONCURRENT_SEARCHES = '2'
   MAX_SESSIONS = '64'
   PORT = '8080'
-  SEARCH_THREADS = '4'
+  SEARCH_THREADS = '2'
 
 [http_service]
   internal_port = 8080
@@ -37,4 +37,4 @@ primary_region = 'iad'
 
 [[vm]]
   memory = '1gb'
-  cpus = 4
+  cpus = 2

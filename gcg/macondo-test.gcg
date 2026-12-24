@@ -1,0 +1,30 @@
+#character-encoding UTF-8
+#description Created with Macondo
+#id org.macondo 6b2c3d6432981affff000002
+#lexicon NWL23
+#game-type classic
+#player1 Player_1 Player 1
+#player2 Player_2 Player 2
+>Player_1: OO -OO +0 0
+>Player_2: LNOOY 8H LOONY +24 24
+>Player_1: ACEELPT L6 CL.PEATE +80 80
+>Player_2: AEY K10 AYE +26 50
+>Player_1: AGGN M11 GANG +26 106
+>Player_2: HO J8 .OH +28 78
+>Player_1: EIMNOS 15H MONIES +34 140
+>Player_2: EIKNRTW H3 TWINK.ER +69 147
+>Player_1: DIMOS N10 MISDO +50 190
+>Player_2: HILN 5E NIH.L +16 163
+>Player_1: AU 7F AU. +8 198
+>Player_2: BOX 4D BOX +35 198
+>Player_1: GISZ 11E ZIGS +44 242
+>Player_2: ACELRTU 9A ULCERAT. +64 262
+>Player_1: BFFOR A8 R.BOFF +54 296
+>Player_2: W 7E W... +11 273
+>Player_1: AJ 10F JA. +56 352
+>Player_2: AERVV O6 VARVE +37 310
+>Player_1: AENPRST 3H .RANSEPT +72 424
+>Player_2: ?DEEQTU 14C QUiETED +75 385
+>Player_1: DEIIOTU 15A DOIT +32 456
+>Player_2: ?ADEIIR C5 RAtI.IDE +60 445
+>Player_2: (EIU) +6 451

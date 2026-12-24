@@ -1,0 +1,17 @@
+.git
+.github
+.vscode
+.pytest_cache
+Screenshots
+outputs
+python
+cpp/build
+data/*.bin
+data/*.npy
+*nwl2023*
+*NWL23*
+gcg/*nwl*
+models/*.pt
+models/*.pth
+models/*.onnx
+!models/value_mlp_v35_int8.onnx

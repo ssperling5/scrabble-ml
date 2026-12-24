@@ -1,0 +1,69 @@
+# Hardened RHEL / AlmaLinux 9 systemd service for scrabble-ml C++20 ONNX inference server.
+#
+# Install:
+#   sudo cp deploy/scrabble-ml.service /etc/systemd/system/
+#   sudo systemctl daemon-reload
+#   sudo systemctl enable --now scrabble-ml
+#   sudo systemctl status scrabble-ml
+#   curl -s http://127.0.0.1:8080/healthz && curl -s http://127.0.0.1:8080/metrics
+
+[Unit]
+Description=scrabble-ml C++20 ONNX Runtime Scrabble AI Inference Server
+Documentation=https://github.com/scott/scrabble-ml
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+WorkingDirectory=/opt/scrabble-ml
+Environment=LD_LIBRARY_PATH=/opt/scrabble-ml/lib
+ExecStart=/opt/scrabble-ml/bin/scrabble_server \
+    --host 127.0.0.1 \
+    --port 8080 \
+    --dict /opt/scrabble-ml/data/enable1.txt \
+    --model /opt/scrabble-ml/models/value_mlp_v35_int8.onnx \
+    --web /opt/scrabble-ml/web/index.html \
+    --search-threads 8
+
+# Process lifecycle & resource limits
+Restart=on-failure
+RestartSec=3s
+TimeoutStopSec=10s
+MemoryMax=1G
+MemoryHigh=768M
+CPUQuota=800%
+TasksMax=64
+LimitNOFILE=4096
+
+# Defense-in-depth Linux sandboxing (systemd-analyze security compliant)
+DynamicUser=yes
+NoNewPrivileges=yes
+CapabilityBoundingSet=
+AmbientCapabilities=
+ProtectSystem=strict
+ProtectHome=yes
+ReadOnlyPaths=/opt/scrabble-ml
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+LockPersonality=yes
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+RestrictAddressFamilies=AF_INET AF_INET6
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+SystemCallFilter=~@privileged @resources @mount @reboot @swap @module @raw-io
+
+# Structured logging via journald
+StandardOutput=journal
+StandardError=journal
+SyslogIdentifier=scrabble-ml
+
+[Install]
+WantedBy=multi-user.target

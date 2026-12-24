@@ -1,0 +1,39 @@
+# Build artifacts
+build/
+cpp/build/
+cmake-build-*/
+*.o
+*.a
+*.so
+*.exe
+compile_commands.json
+
+# Python / PyTorch
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+
+# Model weights (track only the compact 303 KB production INT8 ONNX model)
+*.pt
+*.pth
+*.onnx
+!models/value_mlp_v35_int8.onnx
+
+# Large self-play datasets, generated logs, and third-party copyrighted lexicons
+data/*.bin
+data/*.npy
+data/*.txt
+!data/enable1.txt
+!data/.gitkeep
+*nwl2023*
+*NWL23*
+*NWL2023*
+*csw*
+*CSW*
+outputs/
+
+# Local working screenshots & editor settings
+Screenshots/
+.vscode/
+.DS_Store

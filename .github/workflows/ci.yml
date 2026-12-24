@@ -1,0 +1,29 @@
+name: C++20 Build & Tests
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  build-and-test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install build tools
+        run: sudo apt-get update && sudo apt-get install -y ninja-build
+
+      - name: Configure CMake (Release + ONNX Runtime)
+        run: |
+          cmake -S cpp -B cpp/build -G Ninja \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DSCRABBLE_NATIVE_OPT=OFF \
+            -DSCRABBLE_WITH_ONNXRUNTIME=ON
+
+      - name: Build all targets
+        run: cmake --build cpp/build
+
+      - name: Run GoogleTest suite
+        run: ctest --test-dir cpp/build --output-on-failure

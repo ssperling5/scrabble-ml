@@ -1,0 +1,2099 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>scrabble-ml — C++20 + ONNX INT8 Interactive AI Studio</title>
+<style>
+  :root {
+    --bg: #0b1120;
+    --panel: #111827;
+    --panel-alt: #1e293b;
+    --border: #263248;
+    --text: #e2e8f0;
+    --muted: #94a3b8;
+    --accent: #10b981;
+    --accent-2: #38bdf8;
+    --warn: #f59e0b;
+    --danger: #ef4444;
+    --tile-bg: #f5e6c8;
+    --tile-border: #c9ab78;
+    --tile-text: #1c1917;
+  }
+
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    font-family: Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    background: radial-gradient(circle at top left, #13203b 0%, var(--bg) 55%);
+    color: var(--text);
+    min-height: 100vh;
+    padding: 14px 18px 24px;
+  }
+
+  header {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    max-width: 1440px;
+    margin: 0 auto 14px;
+    padding-bottom: 10px;
+    border-bottom: 1px solid var(--border);
+  }
+  .brand { display: flex; align-items: center; gap: 12px; }
+  .brand h1 { font-size: 1.25rem; font-weight: 700; letter-spacing: -0.02em; }
+  .pill {
+    font-size: 0.72rem;
+    font-weight: 600;
+    padding: 3px 9px;
+    border-radius: 999px;
+    background: rgba(16, 185, 129, 0.14);
+    color: #34d399;
+    border: 1px solid rgba(16, 185, 129, 0.35);
+  }
+  .pill.blue {
+    background: rgba(56, 189, 248, 0.14);
+    color: #7dd3fc;
+    border-color: rgba(56, 189, 248, 0.35);
+  }
+
+  .telemetry-bar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+  .metric-chip {
+    background: var(--panel);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 4px 10px;
+    font-size: 0.76rem;
+    color: var(--muted);
+  }
+  .metric-chip b { color: var(--text); font-variant-numeric: tabular-nums; }
+
+  .layout {
+    max-width: 1440px;
+    margin: 0 auto;
+    display: grid;
+    grid-template-columns: minmax(520px, 600px) 1fr;
+    gap: 16px;
+    align-items: start;
+  }
+  @media (max-width: 1080px) {
+    .layout { grid-template-columns: 1fr; }
+  }
+
+  .card {
+    background: rgba(17, 24, 39, 0.92);
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    padding: 14px;
+    box-shadow: 0 10px 30px rgba(0, 0, 0, 0.28);
+  }
+  .card-title {
+    font-size: 0.82rem;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 0.06em;
+    color: var(--muted);
+    margin-bottom: 10px;
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+  }
+
+  /* 15x15 Board */
+  .board-wrap {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 10px;
+  }
+  .board-grid {
+    display: grid;
+    grid-template-columns: 18px repeat(15, minmax(0, 1fr));
+    grid-template-rows: 18px repeat(15, minmax(0, 1fr));
+    gap: 2px;
+    width: 100%;
+    max-width: 564px;
+    aspect-ratio: 1;
+    background: #090e1a;
+    padding: 6px 12px 12px 6px;
+    border-radius: 10px;
+    border: 1px solid #334155;
+    user-select: none;
+  }
+  .coord-hdr {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 0.66rem;
+    font-weight: 600;
+    color: #64748b;
+  }
+  .cell {
+    position: relative;
+    border-radius: 4px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 0.62rem;
+    font-weight: 700;
+    cursor: pointer;
+    transition: transform 0.08s ease, box-shadow 0.12s ease;
+    background: #172033;
+    color: #64748b;
+    border: 1px solid rgba(255, 255, 255, 0.04);
+  }
+  .cell:hover { filter: brightness(1.18); }
+  .cell.TW { background: #7f1d1d; color: #fecaca; }
+  .cell.DW { background: #831843; color: #fbcfe8; }
+  .cell.TL { background: #1e3a8a; color: #bfdbfe; }
+  .cell.DL { background: #164e63; color: #a5f3fc; }
+  .cell.STAR { background: #9d174d; color: #fde68a; font-size: 0.9rem; }
+  .cell.selected {
+    outline: 2px solid #38bdf8;
+    outline-offset: -1px;
+    z-index: 3;
+  }
+  .cell.selected::after {
+    content: attr(data-dir);
+    position: absolute;
+    top: -2px;
+    right: 1px;
+    font-size: 0.58rem;
+    color: #38bdf8;
+  }
+
+  .tile {
+    width: 100%;
+    height: 100%;
+    border-radius: 4px;
+    background: linear-gradient(145deg, #fbf0d9, #e8d2a6);
+    color: var(--tile-text);
+    border: 1px solid var(--tile-border);
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.7), 0 1px 2px rgba(0, 0, 0, 0.45);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 0.96rem;
+    font-weight: 800;
+    position: relative;
+  }
+  .tile.blank {
+    background: linear-gradient(145deg, #d1fae5, #a7f3d0);
+    border-color: #10b981;
+    color: #064e3b;
+  }
+  .tile.last-move {
+    box-shadow: 0 0 0 2px #f59e0b, 0 0 10px rgba(245, 158, 11, 0.55);
+    z-index: 2;
+  }
+  .tile.ghost {
+    background: rgba(16, 185, 129, 0.34);
+    border: 1.5px dashed #34d399;
+    color: #ecfdf5;
+    box-shadow: 0 0 10px rgba(16, 185, 129, 0.45);
+    z-index: 4;
+  }
+  .tile .pts {
+    position: absolute;
+    bottom: 1px;
+    right: 2px;
+    font-size: 0.52rem;
+    font-weight: 700;
+    opacity: 0.78;
+  }
+
+  /* Rack & Play Controls */
+  .rack-bar {
+    width: 100%;
+    max-width: 564px;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+  }
+  .rack-row {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 1px minmax(0, 1fr);
+    align-items: center;
+    gap: 10px;
+    background: var(--panel-alt);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    padding: 10px 12px;
+  }
+  .rack-divider {
+    width: 1px;
+    height: 46px;
+    background: var(--border);
+  }
+  .rack-col {
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 5px;
+  }
+  .rack-hdr {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    font-size: 0.72rem;
+    color: var(--muted);
+  }
+  .rack-edit-btn {
+    background: transparent;
+    border: 1px solid var(--border);
+    color: var(--muted);
+    padding: 1px 6px;
+    font-size: 0.68rem;
+    border-radius: 4px;
+    cursor: pointer;
+    line-height: 1.3;
+  }
+  .rack-edit-btn:hover { color: var(--text); border-color: var(--accent); }
+  .rack-edit-bar {
+    display: none;
+    gap: 4px;
+    margin-bottom: 4px;
+    align-items: center;
+  }
+  .rack-edit-bar.open { display: flex; }
+  .rack-edit-bar input {
+    flex: 1;
+    min-width: 0;
+    padding: 4px 7px;
+    font-size: 0.78rem;
+    font-family: ui-monospace, monospace;
+    text-transform: uppercase;
+    letter-spacing: 0.08em;
+  }
+  .rack-edit-bar button { padding: 4px 8px; font-size: 0.72rem; }
+  .rack-tiles {
+    display: flex;
+    gap: 4px;
+    min-height: 34px;
+    align-items: center;
+  }
+  .rack-tile {
+    width: 32px;
+    height: 32px;
+    flex: 0 0 32px;
+    border-radius: 5px;
+    background: linear-gradient(145deg, #fbf0d9, #e5cd9f);
+    color: #1c1917;
+    border: 1px solid #c9ab78;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 0.96rem;
+    font-weight: 800;
+    position: relative;
+    box-shadow: 0 2px 4px rgba(0, 0, 0, 0.35);
+  }
+  .rack-tile.selectable { cursor: pointer; transition: transform 0.1s ease, box-shadow 0.1s ease; }
+  .rack-tile.selectable:hover { transform: translateY(-2px); }
+  .rack-tile.swap-selected {
+    transform: translateY(-5px);
+    box-shadow: 0 0 0 2px #f59e0b, 0 6px 12px rgba(245, 158, 11, 0.45);
+    border-color: #f59e0b;
+    background: linear-gradient(145deg, #fef3c7, #fde68a);
+  }
+  .rack-tile.hidden-tile {
+    background: #334155;
+    border-color: #475569;
+    color: #94a3b8;
+  }
+  .swap-badge {
+    display: inline-block;
+    font-size: 0.66rem;
+    font-weight: 700;
+    padding: 1px 5px;
+    border-radius: 4px;
+    background: rgba(245, 158, 11, 0.18);
+    color: #fbbf24;
+    border: 1px solid rgba(245, 158, 11, 0.4);
+  }
+  .rack-tile .pts { position: absolute; bottom: 1px; right: 3px; font-size: 0.56rem; font-weight: 700; opacity: 0.75; }
+
+  .play-form {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+  }
+  .play-inputs {
+    display: flex;
+    gap: 6px;
+    align-items: center;
+  }
+  .play-actions {
+    display: grid;
+    grid-template-columns: 1fr 1fr 1fr;
+    gap: 6px;
+  }
+  input, select, button {
+    font-family: inherit;
+    font-size: 0.82rem;
+    border-radius: 7px;
+    border: 1px solid var(--border);
+    background: var(--panel-alt);
+    color: var(--text);
+    padding: 6px 10px;
+  }
+  input:focus, select:focus { outline: 1px solid var(--accent-2); }
+  button {
+    cursor: pointer;
+    font-weight: 600;
+    transition: background 0.12s ease, transform 0.06s ease;
+  }
+  button:hover:not(:disabled) { filter: brightness(1.14); }
+  button:active:not(:disabled) { transform: translateY(1px); }
+  button:disabled { opacity: 0.45; cursor: not-allowed; }
+  button.primary { background: #059669; border-color: #10b981; color: #fff; }
+  button.secondary { background: #0284c7; border-color: #38bdf8; color: #fff; }
+  button.warn { background: #b45309; border-color: #f59e0b; color: #fff; }
+  button.ghost-btn { background: transparent; border-color: #334155; color: var(--muted); }
+
+  .error-banner {
+    display: none;
+    background: rgba(239, 68, 68, 0.15);
+    border: 1px solid rgba(239, 68, 68, 0.45);
+    color: #fca5a5;
+    font-size: 0.78rem;
+    padding: 6px 10px;
+    border-radius: 7px;
+  }
+
+  /* Right Column */
+  .right-col { display: flex; flex-direction: column; gap: 14px; }
+
+  .scoreboard {
+    display: grid;
+    grid-template-columns: 1fr auto 1fr;
+    gap: 10px;
+    align-items: center;
+  }
+  .score-box {
+    background: var(--panel-alt);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    padding: 10px 14px;
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+  }
+  .score-box.active { border-color: var(--accent); box-shadow: 0 0 0 1px rgba(16, 185, 129, 0.4); }
+  .score-label { font-size: 0.78rem; color: var(--muted); font-weight: 600; }
+  .score-val { font-size: 1.55rem; font-weight: 800; font-variant-numeric: tabular-nums; }
+  .center-meta { text-align: center; font-size: 0.76rem; color: var(--muted); line-height: 1.45; }
+  .center-meta b { color: var(--text); font-size: 0.92rem; }
+
+  .controls-grid {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    align-items: center;
+  }
+  .ctrl-group { display: flex; align-items: center; gap: 5px; font-size: 0.78rem; color: var(--muted); }
+
+  /* Tabs */
+  .tabs { display: flex; gap: 6px; margin-bottom: 10px; }
+  .tab-btn {
+    padding: 5px 11px;
+    font-size: 0.78rem;
+    border-radius: 7px;
+    background: var(--panel-alt);
+    color: var(--muted);
+    border: 1px solid var(--border);
+  }
+  .tab-btn.active {
+    background: rgba(56, 189, 248, 0.16);
+    color: #7dd3fc;
+    border-color: rgba(56, 189, 248, 0.45);
+  }
+
+  table { width: 100%; border-collapse: collapse; font-size: 0.8rem; font-variant-numeric: tabular-nums; }
+  th {
+    text-align: left;
+    color: var(--muted);
+    font-weight: 600;
+    font-size: 0.72rem;
+    text-transform: uppercase;
+    padding: 5px 7px;
+    border-bottom: 1px solid var(--border);
+  }
+  td { padding: 6px 7px; border-bottom: 1px solid rgba(255, 255, 255, 0.04); }
+  tr.move-row { cursor: pointer; transition: background 0.08s ease; }
+  tr.move-row:hover { background: rgba(16, 185, 129, 0.14); }
+  tr.move-row.played-row {
+    background: rgba(56, 189, 248, 0.13);
+    box-shadow: inset 3px 0 0 #38bdf8;
+  }
+  tr.move-row.played-row:hover { background: rgba(56, 189, 248, 0.22); }
+  tr.move-row.pinned-row {
+    background: rgba(167, 139, 250, 0.14);
+    box-shadow: inset 3px 0 0 #a78bfa;
+  }
+  tr.move-row.pinned-row:hover { background: rgba(167, 139, 250, 0.24); }
+  tr.divider-row td {
+    padding: 4px 7px;
+    font-size: 0.68rem;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 0.05em;
+    color: #94a3b8;
+    background: rgba(15, 23, 42, 0.85);
+    border-top: 1px dashed #334155;
+    border-bottom: 1px dashed #334155;
+  }
+  .played-badge {
+    display: inline-block;
+    font-size: 0.62rem;
+    font-weight: 800;
+    padding: 1px 5px;
+    border-radius: 4px;
+    background: rgba(56, 189, 248, 0.22);
+    color: #7dd3fc;
+    border: 1px solid rgba(56, 189, 248, 0.55);
+    margin-left: 5px;
+    vertical-align: middle;
+  }
+  .pinned-badge {
+    display: inline-block;
+    font-size: 0.62rem;
+    font-weight: 800;
+    padding: 1px 5px;
+    border-radius: 4px;
+    background: rgba(167, 139, 250, 0.22);
+    color: #ddd6fe;
+    border: 1px solid rgba(167, 139, 250, 0.55);
+    margin-left: 5px;
+    vertical-align: middle;
+  }
+  .pin-bar {
+    display: flex;
+    gap: 6px;
+    align-items: center;
+    margin-bottom: 8px;
+  }
+  tr.log-row { cursor: pointer; transition: background 0.08s ease; }
+  tr.log-row:hover { background: rgba(56, 189, 248, 0.14); }
+  tr.log-row.active-ply { background: rgba(16, 185, 129, 0.22); }
+  .mini-btn {
+    padding: 2px 7px;
+    font-size: 0.7rem;
+    border-radius: 5px;
+    background: rgba(56, 189, 248, 0.14);
+    border: 1px solid rgba(56, 189, 248, 0.35);
+    color: #7dd3fc;
+  }
+  .transport-bar {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+  }
+  .transport-bar button {
+    padding: 2px 7px;
+    font-size: 0.72rem;
+    background: var(--panel-alt);
+    border-color: var(--border);
+    color: var(--text);
+  }
+  .var-badge {
+    display: inline-block;
+    font-size: 0.64rem;
+    font-weight: 700;
+    padding: 1px 5px;
+    border-radius: 4px;
+    background: rgba(139, 92, 246, 0.2);
+    color: #c4b5fd;
+    border: 1px solid rgba(139, 92, 246, 0.45);
+    margin-left: 4px;
+  }
+  .history-banner {
+    display: none;
+    background: rgba(245, 158, 11, 0.14);
+    border: 1px solid rgba(245, 158, 11, 0.4);
+    color: #fde68a;
+    font-size: 0.74rem;
+    padding: 6px 10px;
+    border-radius: 7px;
+    margin-bottom: 8px;
+    flex-wrap: wrap;
+    gap: 6px;
+    align-items: center;
+    justify-content: space-between;
+  }
+  .history-banner.variation {
+    background: rgba(139, 92, 246, 0.16);
+    border-color: rgba(139, 92, 246, 0.5);
+    color: #ddd6fe;
+  }
+
+  /* GCG Modal */
+  .modal-backdrop {
+    display: none;
+    position: fixed;
+    inset: 0;
+    background: rgba(2, 6, 23, 0.76);
+    backdrop-filter: blur(4px);
+    z-index: 50;
+    align-items: center;
+    justify-content: center;
+    padding: 16px;
+  }
+  .modal-backdrop.open { display: flex; }
+  .modal-box {
+    width: 100%;
+    max-width: 640px;
+    background: #111827;
+    border: 1px solid #334155;
+    border-radius: 14px;
+    padding: 16px;
+    box-shadow: 0 24px 60px rgba(0, 0, 0, 0.6);
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+  }
+  .modal-hdr {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+  }
+  .modal-hdr h2 { font-size: 1.0rem; font-weight: 700; }
+  .gcg-textarea {
+    width: 100%;
+    height: 260px;
+    resize: vertical;
+    font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    font-size: 0.78rem;
+    line-height: 1.45;
+    background: #090e1a;
+    color: #e2e8f0;
+    border: 1px solid #334155;
+    border-radius: 8px;
+    padding: 10px;
+  }
+  .word-cell { font-weight: 800; letter-spacing: 0.04em; color: #f8fafc; }
+  .delta-pos { color: #34d399; font-weight: 700; }
+  .delta-neg { color: #f87171; font-weight: 700; }
+  .scroll-box { max-height: 250px; overflow-y: auto; }
+
+  /* Win Prob Chart */
+  .chart-wrap {
+    width: 100%;
+    height: 128px;
+    background: #0c1424;
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 6px;
+  }
+  .chart-wrap svg { width: 100%; height: 100%; display: block; }
+
+  /* Unseen Tile Grid */
+  .unseen-grid {
+    display: grid;
+    grid-template-columns: repeat(9, 1fr);
+    gap: 4px;
+  }
+  .unseen-pill {
+    background: var(--panel-alt);
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    padding: 3px 4px;
+    display: flex;
+    justify-content: space-between;
+    font-size: 0.72rem;
+    font-variant-numeric: tabular-nums;
+  }
+  .unseen-pill.zero { opacity: 0.32; }
+  .unseen-pill.hot .tchar { color: #fbbf24; font-weight: 800; }
+  .unseen-pill.bayes-opp { border-color: rgba(16, 185, 129, 0.72); background: rgba(16, 185, 129, 0.14); }
+  .unseen-pill.bayes-bag { border-color: rgba(56, 189, 248, 0.72); background: rgba(56, 189, 248, 0.14); }
+  .unseen-pill .bprob { font-size: 0.62rem; color: var(--muted); margin-left: 2px; }
+  .unseen-pill.bayes-opp .bprob { color: #34d399; font-weight: 700; }
+  .unseen-pill.bayes-bag .bprob { color: #7dd3fc; font-weight: 700; }
+  .bayes-sub {
+    font-size: 0.7rem;
+    color: var(--muted);
+    margin: -4px 0 8px;
+    display: none;
+  }
+  .unseen-pill b { font-weight: 700; }
+
+  /* Force Next Draw / Bag Picker */
+  .draw-queue-row {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 6px;
+    min-height: 30px;
+    padding: 5px 8px;
+    margin-bottom: 8px;
+    border-radius: 7px;
+    background: #0c1424;
+    border: 1px solid var(--border);
+    font-size: 0.74rem;
+    color: var(--muted);
+  }
+  .draw-queue-row.active {
+    border-color: rgba(245, 158, 11, 0.55);
+    background: rgba(245, 158, 11, 0.08);
+  }
+  .queued-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    padding: 2px 7px;
+    border-radius: 5px;
+    background: linear-gradient(145deg, #fef3c7, #fde68a);
+    color: #1c1917;
+    border: 1px solid #f59e0b;
+    font-weight: 800;
+    font-size: 0.78rem;
+    cursor: pointer;
+    box-shadow: 0 1px 4px rgba(245, 158, 11, 0.35);
+  }
+  .queued-chip:hover { filter: brightness(0.92); }
+  .bag-picker-grid {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 5px;
+  }
+  .bag-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    padding: 3px 8px;
+    border-radius: 6px;
+    background: var(--panel-alt);
+    border: 1px solid #334155;
+    color: var(--text);
+    font-size: 0.75rem;
+    font-weight: 700;
+    font-variant-numeric: tabular-nums;
+    cursor: pointer;
+    transition: border-color 0.1s ease, background 0.1s ease;
+  }
+  .bag-chip:hover:not(:disabled) {
+    border-color: #f59e0b;
+    background: rgba(245, 158, 11, 0.14);
+  }
+  .bag-chip.has-queued {
+    border-color: rgba(245, 158, 11, 0.65);
+    color: #fde68a;
+  }
+  .bag-chip:disabled {
+    opacity: 0.35;
+    cursor: not-allowed;
+  }
+  .bag-chip .cnt {
+    font-size: 0.68rem;
+    color: var(--muted);
+    font-weight: 600;
+  }
+</style>
+</head>
+<body>
+
+<header>
+  <div class="brand">
+    <h1>scrabble-ml</h1>
+    <span class="pill">C++20 GADDAG</span>
+    <span class="pill blue" id="hdr-model">ONNX INT8</span>
+  </div>
+  <div class="telemetry-bar">
+    <div class="metric-chip">MoveGen: <b id="stat-movegen">—</b></div>
+    <div class="metric-chip">Search + ONNX: <b id="stat-eval">—</b></div>
+    <div class="metric-chip">Legal Moves: <b id="stat-legal">—</b></div>
+    <div class="metric-chip">Active Bot: <b id="stat-bot">Search_v3</b></div>
+  </div>
+</header>
+
+<main class="layout">
+  <!-- Left: Interactive Board + Rack -->
+  <section class="card board-wrap">
+    <div id="board" class="board-grid"></div>
+
+    <div class="rack-bar">
+      <div class="rack-row">
+        <div class="rack-col">
+          <div class="rack-hdr">
+            <span><b id="rack0-label" style="color:#e2e8f0">Player 0 (Human)</b> Rack</span>
+            <button class="rack-edit-btn" onclick="openRackEditor(0)" title="Directly set P0's rack (100-tile conserving)">✎ Edit</button>
+          </div>
+          <div class="rack-edit-bar" id="rack-edit-bar-0">
+            <input id="rack-edit-in-0" type="text" maxlength="7" placeholder="e.g. AEINRT?"
+                   onkeydown="if(event.key==='Enter') applyRackEdit(0); if(event.key==='Escape') closeRackEditor(0);" />
+            <button class="primary" onclick="applyRackEdit(0)">Set</button>
+            <button class="ghost-btn" onclick="closeRackEditor(0)">✕</button>
+          </div>
+          <div class="rack-tiles" id="rack0"></div>
+        </div>
+        <div class="rack-divider"></div>
+        <div class="rack-col">
+          <div class="rack-hdr">
+            <b id="rack1-label" style="color:#e2e8f0">Player 1 (AI)</b>
+            <span style="display:inline-flex;align-items:center;gap:6px;">
+              <button class="rack-edit-btn" onclick="openRackEditor(1)" title="Directly set P1's rack (100-tile conserving)">✎ Edit</button>
+              <label style="cursor:pointer;display:inline-flex;align-items:center;gap:4px;">
+                <input type="checkbox" id="peek-toggle" onchange="renderState()" /> Peek
+              </label>
+            </span>
+          </div>
+          <div class="rack-edit-bar" id="rack-edit-bar-1">
+            <input id="rack-edit-in-1" type="text" maxlength="7" placeholder="e.g. AEINRT?"
+                   onkeydown="if(event.key==='Enter') applyRackEdit(1); if(event.key==='Escape') closeRackEditor(1);" />
+            <button class="primary" onclick="applyRackEdit(1)">Set</button>
+            <button class="ghost-btn" onclick="closeRackEditor(1)">✕</button>
+          </div>
+          <div class="rack-tiles" id="rack1" style="justify-content:flex-end;"></div>
+        </div>
+      </div>
+
+      <div class="play-form">
+        <div class="play-inputs">
+          <span style="font-size:0.76rem;color:var(--muted);white-space:nowrap;">Row / Col:</span>
+          <input id="in-row" type="number" min="0" max="14" value="7" style="width:52px;" title="Row (0-14)" />
+          <input id="in-col" type="number" min="0" max="14" value="7" style="width:52px;" title="Col (0-14)" />
+          <select id="in-dir" style="width:102px;">
+            <option value="A">Across →</option>
+            <option value="D">Down ↓</option>
+          </select>
+          <input id="in-word" type="text" placeholder="Word (lowercase = blank)" style="flex:1;min-width:0;"
+                 onkeydown="if(event.key==='Enter') playManualMove();" />
+        </div>
+        <div class="play-actions">
+          <button class="primary" onclick="playManualMove()">Play Word</button>
+          <button class="warn" id="btn-exchange" onclick="playSelectedExchange()" disabled
+                  title="Click tiles on your rack to select them for exchange (requires bag >= 7)">Exchange</button>
+          <button class="ghost-btn" onclick="playPass()">Pass Turn</button>
+        </div>
+      </div>
+      <div id="error-banner" class="error-banner"></div>
+    </div>
+  </section>
+
+  <!-- Right: Telemetry, Top-5 Inspector, Win-Prob Chart, Unseen Bag -->
+  <section class="right-col">
+    <!-- Scoreboard + Action Bar -->
+    <div class="card">
+      <div class="scoreboard" style="margin-bottom:12px;">
+        <div class="score-box" id="score-box-0">
+          <div>
+            <div class="score-label" id="p0-title">P0 · Human</div>
+            <div style="font-size:0.7rem;color:var(--accent);" id="p0-turn-badge"></div>
+          </div>
+          <div class="score-val" id="score-0">0</div>
+        </div>
+        <div class="center-meta">
+          <div>Turn <b id="meta-turn">0</b></div>
+          <div>Bag <b id="meta-bag">86</b></div>
+          <div id="meta-status" style="color:var(--accent);font-weight:700;"></div>
+        </div>
+        <div class="score-box" id="score-box-1">
+          <div>
+            <div class="score-label" id="p1-title">P1 · Search_v3</div>
+            <div style="font-size:0.7rem;color:var(--accent);" id="p1-turn-badge"></div>
+          </div>
+          <div class="score-val" id="score-1">0</div>
+        </div>
+      </div>
+
+      <div class="controls-grid">
+        <div class="ctrl-group">
+          Mode:
+          <select id="sel-mode" onchange="onModeChange()">
+            <option value="human_vs_ai">Human vs AI</option>
+            <option value="ai_vs_ai">AI vs AI Arena</option>
+            <option value="gcg_explore">GCG Explorer (Manual / What-If)</option>
+          </select>
+        </div>
+        <button class="ghost-btn" id="btn-swap-bots" style="display:none;" onclick="swapAiBots()"
+                title="Swap P0 and P1 bots (great for duplicate rematch on the same seed!)">⇄ Swap Bots</button>
+        <div class="ctrl-group" style="margin-left:auto;">
+          Seed:<input id="in-seed" type="number" value="42" style="width:74px;" />
+          <button class="ghost-btn" onclick="newGame(false)">New Seed</button>
+          <button class="ghost-btn" onclick="newGame(true)">Random</button>
+        </div>
+      </div>
+
+      <div class="controls-grid" id="row-bot-0" style="display:none;margin-top:8px;">
+        <div class="ctrl-group">
+          <b style="color:#e2e8f0;min-width:46px;">P0 Bot:</b>
+          <select id="sel-bot-0" onchange="onBotChange(0)">
+            <option value="search3" selected>Search_v4 ★ (3-Ply + Endgame)</option>
+            <option value="search">Search_v4 (2-Ply + Endgame)</option>
+            <option value="onnx">ValueMLP_v3.5 (1-Ply 74-dim INT8)</option>
+            <option value="synergy">SynergyLeave_v2 (Learned 3KB)</option>
+            <option value="leavemlp">LeaveMLP_v3 (Neural 17KB)</option>
+            <option value="leave">StaticLeave_v1</option>
+            <option value="greedy">Greedy_v0</option>
+          </select>
+        </div>
+        <div class="ctrl-group" id="mk-0">
+          M:<input id="in-m-0" type="number" min="4" max="24" value="8" style="width:52px;" onchange="refreshAnalysis()" />
+          K:<input id="in-k-0" type="number" min="2" max="128" value="16" style="width:52px;" onchange="refreshAnalysis()" />
+        </div>
+      </div>
+
+      <div class="controls-grid" id="row-bot-1" style="margin-top:8px;">
+        <div class="ctrl-group">
+          <b id="lbl-bot-1" style="color:#e2e8f0;min-width:46px;">AI Bot:</b>
+          <select id="sel-bot-1" onchange="onBotChange(1)">
+            <option value="search3" selected>Search_v4 ★ (3-Ply + Endgame)</option>
+            <option value="search">Search_v4 (2-Ply + Endgame)</option>
+            <option value="onnx">ValueMLP_v3.5 (1-Ply 74-dim INT8)</option>
+            <option value="synergy">SynergyLeave_v2 (Learned 3KB)</option>
+            <option value="leavemlp">LeaveMLP_v3 (Neural 17KB)</option>
+            <option value="leave">StaticLeave_v1</option>
+            <option value="greedy">Greedy_v0</option>
+          </select>
+        </div>
+        <div class="ctrl-group" id="mk-1">
+          M:<input id="in-m-1" type="number" min="4" max="24" value="8" style="width:52px;" onchange="refreshAnalysis()" />
+          K:<input id="in-k-1" type="number" min="2" max="128" value="16" style="width:52px;" onchange="refreshAnalysis()" />
+        </div>
+      </div>
+
+      <div class="controls-grid" style="margin-top:8px;">
+        <button class="secondary" onclick="refreshAnalysis()">Analyze Top-5</button>
+        <button class="primary" onclick="stepAiMove()">Step AI Move</button>
+        <button class="warn" id="btn-autoplay" onclick="toggleAutoPlay()">Auto-Play</button>
+        <label class="ctrl-group" style="cursor:pointer;"
+               title="Bayesian Opponent Rack Inference (SIR): weight sampled opponent racks by likelihood of their previous move">
+          <input type="checkbox" id="bayes-toggle" checked onchange="refreshAnalysis()" /> Bayesian Read
+        </label>
+        <div class="ctrl-group" style="margin-left:auto;">
+          <button class="ghost-btn" onclick="openGcgModal('import')" title="Import Quackle / Woogles.io / Cross-Tables .gcg">Import .gcg</button>
+          <button class="ghost-btn" onclick="openGcgModal('export')" title="Export current game as .gcg">Export .gcg</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Interactive Inspector Tabs -->
+    <div class="card">
+      <div class="tabs">
+        <button class="tab-btn active" id="tab-ai" onclick="switchTab('ai')">Top-5 AI Inspector (Hover to Preview)</button>
+        <button class="tab-btn" id="tab-legal" onclick="switchTab('legal')">Legal Moves Explorer</button>
+        <button class="tab-btn" id="tab-log" onclick="switchTab('log')">Move Log</button>
+      </div>
+
+      <div id="pane-ai">
+        <div class="pin-bar">
+          <input id="in-pin-move" type="text" style="flex:1;min-width:0;padding:5px 9px;font-size:0.78rem;"
+                 placeholder="Evaluate any move or exchange (e.g. YENTA, ALLEE, -EELLT)..."
+                 onkeydown="if(event.key==='Enter') evaluatePinnedQuery();" />
+          <button class="mini-btn" style="padding:5px 10px;font-size:0.75rem;" onclick="evaluatePinnedQuery()">Eval Move</button>
+          <button class="ghost-btn" id="btn-clear-pin" style="padding:4px 8px;font-size:0.74rem;display:none;" onclick="clearPinnedMove()" title="Clear pinned move">✕</button>
+        </div>
+        <div id="pin-error" style="display:none;font-size:0.73rem;color:#fca5a5;margin:-4px 0 6px;"></div>
+        <div class="scroll-box">
+        <table>
+          <thead>
+            <tr>
+              <th>#</th>
+              <th>Word</th>
+              <th>Pos</th>
+              <th>Pts</th>
+              <th>Leave</th>
+              <th>1-Ply P(win)</th>
+              <th>Search P(win)</th>
+              <th>Spread / Opp</th>
+            </tr>
+          </thead>
+          <tbody id="tbody-ai">
+            <tr><td colspan="8" style="color:var(--muted);text-align:center;padding:16px;">Click "Analyze Top-5" to inspect candidate moves &amp; hover to preview on board.</td></tr>
+          </tbody>
+        </table>
+        </div>
+      </div>
+
+      <div id="pane-legal" style="display:none;">
+        <div style="display:flex;gap:6px;margin-bottom:8px;">
+          <input id="legal-filter" type="text" placeholder="Filter legal words (e.g. QU, X, ING)..." style="flex:1;" oninput="loadLegalMoves()" />
+          <span id="legal-count-lbl" style="font-size:0.75rem;color:var(--muted);align-self:center;"></span>
+        </div>
+        <div class="scroll-box">
+          <table>
+            <thead>
+              <tr><th>Word</th><th>Pos</th><th>Pts</th><th>Leave</th><th>Eval</th></tr>
+            </thead>
+            <tbody id="tbody-legal"></tbody>
+          </table>
+        </div>
+      </div>
+
+      <div id="history-banner" class="history-banner">
+        <span id="history-banner-txt">Viewing historical ply — playing a move will branch from here.</span>
+        <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
+          <label style="display:inline-flex;align-items:center;gap:4px;cursor:pointer;white-space:nowrap;"
+                 title="Reshuffle remaining hidden bag tiles when diverging from a saved position">
+            <input type="checkbox" id="reshuffle-branch-toggle" checked /> Reshuffle Bag
+          </label>
+          <button class="mini-btn" id="btn-reset-fork" style="display:none;" onclick="returnToMainline(gameState.fork_ply)"
+                  title="Discard this variation and return cleanly to your exact fork point in the original .gcg">↺ Reset to Fork</button>
+          <button class="mini-btn" id="btn-restore-gcg" style="display:none;" onclick="returnToMainline(gameState.mainline_max_ply)"
+                  title="Discard this variation and restore the full untouched original .gcg game">Original .gcg</button>
+          <button class="mini-btn" id="btn-jump-latest" onclick="gotoPly(gameState.max_ply, false)">Latest ⏭</button>
+        </div>
+      </div>
+
+      <div id="pane-log" style="display:none;">
+        <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:6px;font-size:0.74rem;color:var(--muted);">
+          <span>Click any move to view board · click <b>↺ Before</b> to re-explore &amp; branch</span>
+          <div class="transport-bar">
+            <button onclick="gotoPly(0, false)" title="Start (Ply 0)">⏮</button>
+            <button onclick="stepPly(-1)" title="Back 1 ply (←)">◀</button>
+            <span id="ply-indicator" style="min-width:56px;text-align:center;color:var(--text);font-variant-numeric:tabular-nums;">0 / 0</span>
+            <button onclick="stepPly(1)" title="Forward 1 ply (→)">▶</button>
+            <button onclick="gotoPly(gameState ? gameState.max_ply : 0, false)" title="Latest ply">⏭</button>
+          </div>
+        </div>
+        <div class="scroll-box">
+          <table>
+            <thead>
+              <tr><th>T</th><th>Player</th><th>Word</th><th>Pts</th><th>P0 Win%</th><th>Latency</th><th>Explore</th></tr>
+            </thead>
+            <tbody id="tbody-log"></tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+
+    <!-- Live Win Probability Timeline -->
+    <div class="card">
+      <div class="card-title">
+        <span>Live Win-Probability Timeline — Click Any Dot to Jump</span>
+        <div class="transport-bar">
+          <button onclick="stepPly(-1)" title="Back 1 ply">◀</button>
+          <button onclick="stepPly(1)" title="Forward 1 ply">▶</button>
+          <span id="pwin-latest" style="color:var(--accent);font-variant-numeric:tabular-nums;margin-left:6px;">50.0%</span>
+        </div>
+      </div>
+      <div class="chart-wrap">
+        <svg id="pwin-svg" viewBox="0 0 500 115" preserveAspectRatio="none"></svg>
+      </div>
+    </div>
+
+    <!-- Unseen Tile Card-Counting Grid -->
+    <div class="card">
+      <div class="card-title">
+        <span id="unseen-title">Unseen Tile Tracker (Bag + Opponent Rack — Active Player View)</span>
+        <span id="unseen-total-lbl" style="color:var(--text);">93 unseen</span>
+      </div>
+      <div class="bayes-sub" id="bayes-sub"></div>
+      <div class="unseen-grid" id="unseen-grid"></div>
+    </div>
+
+    <!-- Force Next Draw / Stack the Bag (Explorer & Peek Mode) -->
+    <div class="card" id="bag-picker-card" style="display:none;">
+      <div class="card-title">
+        <span>Force Next Draw (Click Remaining Bag Tiles to Stack)</span>
+        <span id="bag-picker-total" style="color:var(--text);">0 in bag</span>
+      </div>
+      <div class="draw-queue-row" id="draw-queue-row">
+        <span>Next draw:</span>
+        <span id="draw-queue-chips" style="display:inline-flex;flex-wrap:wrap;gap:5px;align-items:center;"></span>
+        <button class="mini-btn" id="btn-clear-draws" style="margin-left:auto;display:none;" onclick="clearQueuedDraws()">Clear</button>
+      </div>
+      <div class="bag-picker-grid" id="bag-picker-grid"></div>
+    </div>
+  </section>
+</main>
+
+<!-- GCG Import / Export Modal -->
+<div id="gcg-modal" class="modal-backdrop" onclick="if(event.target===this) closeGcgModal();">
+  <div class="modal-box">
+    <div class="modal-hdr">
+      <h2 id="gcg-modal-title">Import / Export .gcg (Generic Crossword Game)</h2>
+      <button class="ghost-btn" onclick="closeGcgModal()">✕</button>
+    </div>
+    <div style="font-size:0.76rem;color:var(--muted);" id="gcg-modal-desc">
+      Paste any Quackle, Woogles.io, or Cross-Tables .gcg transcript (or upload a .gcg file) to reconstruct all turns, plot the win-probability timeline, and analyze every move with 3-ply AI.
+    </div>
+    <textarea id="gcg-textarea" class="gcg-textarea" spellcheck="false"
+              placeholder="#player1 Alice Alice&#10;#player2 Bob Bob&#10;>Alice: AEHINNP 8D PINNAE +22 22"></textarea>
+    <div id="gcg-error" class="error-banner"></div>
+    <div class="controls-grid" id="gcg-import-actions">
+      <button class="primary" onclick="submitImportGcg()">Import &amp; Analyze</button>
+      <label class="ghost-btn" style="padding:6px 10px;border:1px solid #334155;border-radius:7px;cursor:pointer;font-size:0.82rem;font-weight:600;color:var(--muted);">
+        Upload .gcg File
+        <input type="file" accept=".gcg,.txt" style="display:none;" onchange="loadGcgFile(event)" />
+      </label>
+      <button class="ghost-btn" onclick="fillSampleGcg()">Load Sample Game</button>
+    </div>
+    <div class="controls-grid" id="gcg-export-actions" style="display:none;">
+      <button class="primary" onclick="copyGcgText()">Copy to Clipboard</button>
+      <button class="secondary" onclick="downloadGcgFile()">Download .gcg</button>
+      <span id="gcg-copy-status" style="font-size:0.76rem;color:var(--accent);"></span>
+    </div>
+  </div>
+</div>
+
+<script>
+const LETTER_PTS = {
+  A:1,B:3,C:3,D:2,E:1,F:4,G:2,H:4,I:1,J:8,K:5,L:1,M:3,
+  N:1,O:1,P:3,Q:10,R:1,S:1,T:1,U:1,V:4,W:4,X:8,Y:4,Z:10,'?':0
+};
+const ALPHABET = "ABCDEFGHIJKLMNOPQRSTUVWXYZ?".split("");
+
+function buildBonusGrid() {
+  const g = Array.from({length: 15}, () => Array(15).fill(""));
+  const mirror = (r, c, v) => {
+    g[r][c] = v; g[r][14-c] = v; g[14-r][c] = v; g[14-r][14-c] = v;
+  };
+  [[0,0],[0,7],[7,0]].forEach(([r,c]) => mirror(r,c,"TW"));
+  for (let i=1; i<=4; i++) mirror(i,i,"DW");
+  g[7][7] = "STAR";
+  [[1,5],[5,1],[5,5]].forEach(([r,c]) => mirror(r,c,"TL"));
+  [[0,3],[3,0],[2,6],[6,2],[3,7],[7,3],[6,6]].forEach(([r,c]) => mirror(r,c,"DL"));
+  return g;
+}
+const BONUS_GRID = buildBonusGrid();
+
+let gameState = null;
+let ghostCells = [];
+let autoTimer = null;
+let aiBusy = false;
+let selectedCell = {r: 7, c: 7};
+let selectedSwapIndices = new Set();
+let queuedDraws = [];
+let lastBayesian = null;
+let pinnedQuery = "";
+let pinnedExact = null;
+let activeTab = "ai";
+
+const BOT_SHORT_LABELS = {
+  search3: "Search_v4 (3-Ply+EG)",
+  search: "Search_v4 (2-Ply+EG)",
+  onnx: "ValueMLP (INT8)",
+  synergy: "SynergyLeave_v2",
+  leavemlp: "LeaveMLP_v3",
+  leave: "StaticLeave_v1",
+  greedy: "Greedy_v0",
+};
+
+function botPayloadFor(playerIdx) {
+  const mode = document.getElementById("sel-mode").value;
+  const slot = (mode === "ai_vs_ai" && playerIdx === 0) ? 0 : 1;
+  const sel = document.getElementById(`sel-bot-${slot}`).value;
+  const bot = sel === "search3" ? "search" : sel;
+  const plies = sel === "search3" ? 3 : 2;
+  const top_m = parseInt(document.getElementById(`in-m-${slot}`).value, 10) || 8;
+  const samples = parseInt(document.getElementById(`in-k-${slot}`).value, 10) || 8;
+  const bayesian = document.getElementById("bayes-toggle").checked;
+  return { bot, plies, top_m, samples, bayesian };
+}
+
+function botPayload() {
+  const cp = gameState ? gameState.current_player : 0;
+  return botPayloadFor(cp);
+}
+
+function updateBotControlVisibility() {
+  const mode = document.getElementById("sel-mode").value;
+  const isArena = mode === "ai_vs_ai";
+  document.getElementById("row-bot-0").style.display = isArena ? "flex" : "none";
+  document.getElementById("btn-swap-bots").style.display = isArena ? "inline-block" : "none";
+  document.getElementById("lbl-bot-1").textContent = isArena ? "P1 Bot:" : "AI Bot:";
+  [0, 1].forEach(slot => {
+    const v = document.getElementById(`sel-bot-${slot}`).value;
+    document.getElementById(`mk-${slot}`).style.display = (v === "search" || v === "search3") ? "flex" : "none";
+  });
+}
+
+function fmtUs(us) {
+  if (us === null || us === undefined) return "—";
+  return us >= 1000 ? (us / 1000).toFixed(2) + " ms" : Math.round(us) + " µs";
+}
+
+function showError(msg) {
+  const el = document.getElementById("error-banner");
+  if (!msg) { el.style.display = "none"; el.textContent = ""; return; }
+  el.textContent = msg;
+  el.style.display = "block";
+}
+
+function initBoardDom() {
+  const board = document.getElementById("board");
+  board.innerHTML = "";
+  board.appendChild(Object.assign(document.createElement("div"), {className: "coord-hdr"}));
+  for (let c = 0; c < 15; c++) {
+    const h = document.createElement("div");
+    h.className = "coord-hdr";
+    h.textContent = c;
+    board.appendChild(h);
+  }
+  for (let r = 0; r < 15; r++) {
+    const rh = document.createElement("div");
+    rh.className = "coord-hdr";
+    rh.textContent = r;
+    board.appendChild(rh);
+    for (let c = 0; c < 15; c++) {
+      const cell = document.createElement("div");
+      const bonus = BONUS_GRID[r][c];
+      cell.className = "cell" + (bonus ? " " + bonus : "");
+      cell.id = `cell-${r}-${c}`;
+      cell.title = `(${r}, ${c})${bonus ? " " + bonus : ""}`;
+      cell.onclick = () => selectCell(r, c);
+      board.appendChild(cell);
+    }
+  }
+}
+
+function selectCell(r, c) {
+  const dirSel = document.getElementById("in-dir");
+  if (selectedCell.r === r && selectedCell.c === c) {
+    dirSel.value = dirSel.value === "A" ? "D" : "A";
+  }
+  selectedCell = {r, c};
+  document.getElementById("in-row").value = r;
+  document.getElementById("in-col").value = c;
+  renderBoard();
+  document.getElementById("in-word").focus();
+}
+
+function renderBoard() {
+  if (!gameState) return;
+  const lastSet = new Set((gameState.last_move_cells || []).filter(x => x[3]).map(x => `${x[0]},${x[1]}`));
+  const ghostMap = new Map();
+  for (const [r, c, ch, isNew] of ghostCells) {
+    if (isNew) ghostMap.set(`${r},${c}`, ch);
+  }
+  const dirArrow = document.getElementById("in-dir").value === "D" ? "↓" : "→";
+
+  for (let r = 0; r < 15; r++) {
+    for (let c = 0; c < 15; c++) {
+      const el = document.getElementById(`cell-${r}-${c}`);
+      const ch = gameState.board[r * 15 + c];
+      const key = `${r},${c}`;
+      const bonus = BONUS_GRID[r][c];
+      el.classList.toggle("selected", selectedCell.r === r && selectedCell.c === c);
+      el.dataset.dir = dirArrow;
+
+      if (ghostMap.has(key)) {
+        const gch = ghostMap.get(key);
+        const isBlank = gch >= 'a' && gch <= 'z';
+        const pts = isBlank ? 0 : (LETTER_PTS[gch.toUpperCase()] || 0);
+        el.innerHTML = `<div class="tile ghost">${gch.toUpperCase()}<span class="pts">${pts}</span></div>`;
+      } else if (ch) {
+        const isBlank = ch >= 'a' && ch <= 'z';
+        const up = ch.toUpperCase();
+        const pts = isBlank ? 0 : (LETTER_PTS[up] || 0);
+        const cls = "tile" + (isBlank ? " blank" : "") + (lastSet.has(key) ? " last-move" : "");
+        el.innerHTML = `<div class="${cls}">${up}<span class="pts">${pts}</span></div>`;
+      } else {
+        el.textContent = bonus === "STAR" ? "★" : bonus;
+      }
+    }
+  }
+}
+
+function renderRack(elId, rackStr, hidden, selectable) {
+  const el = document.getElementById(elId);
+  el.innerHTML = "";
+  Array.from(rackStr).forEach((ch, idx) => {
+    const t = document.createElement("div");
+    if (hidden) {
+      t.className = "rack-tile hidden-tile";
+      t.textContent = "•";
+    } else {
+      const isSel = selectable && selectedSwapIndices.has(idx);
+      t.className = "rack-tile" + (selectable ? " selectable" : "") + (isSel ? " swap-selected" : "");
+      const pts = LETTER_PTS[ch] ?? 0;
+      t.innerHTML = `${ch}<span class="pts">${pts}</span>`;
+      if (selectable) {
+        t.title = "Click to select/deselect for Tile Exchange";
+        t.onclick = () => {
+          if (selectedSwapIndices.has(idx)) selectedSwapIndices.delete(idx);
+          else selectedSwapIndices.add(idx);
+          renderRack(elId, rackStr, hidden, selectable);
+          updateExchangeButton();
+        };
+      }
+    }
+    el.appendChild(t);
+  });
+}
+
+function updateExchangeButton() {
+  const btn = document.getElementById("btn-exchange");
+  const canExch = gameState && gameState.can_exchange && !gameState.game_over;
+  const n = selectedSwapIndices.size;
+  btn.disabled = !canExch || n === 0;
+  btn.textContent = n > 0 ? `Exchange (${n})` : "Exchange";
+}
+
+function openRackEditor(player) {
+  if (!gameState) return;
+  const bar = document.getElementById(`rack-edit-bar-${player}`);
+  const inp = document.getElementById(`rack-edit-in-${player}`);
+  if (bar.classList.contains("open")) {
+    closeRackEditor(player);
+    return;
+  }
+  inp.value = (gameState.racks && gameState.racks[player]) ? gameState.racks[player] : "";
+  bar.classList.add("open");
+  inp.focus();
+  inp.select();
+}
+
+function closeRackEditor(player) {
+  const bar = document.getElementById(`rack-edit-bar-${player}`);
+  bar.classList.remove("open");
+}
+
+async function applyRackEdit(player) {
+  const inp = document.getElementById(`rack-edit-in-${player}`);
+  const rackStr = (inp.value || "").trim().toUpperCase();
+  showError("");
+  try {
+    const res = await api("/api/set_rack", { player, rack: rackStr });
+    gameState = res.state;
+    selectedSwapIndices.clear();
+    queuedDraws = [];
+    closeRackEditor(player);
+    if (player === 1) {
+      document.getElementById("peek-toggle").checked = true;
+    }
+    renderState();
+    if (!gameState.game_over && gameState.current_player === player) {
+      await refreshAnalysis();
+    }
+  } catch (e) {
+    showError(e.message);
+  }
+}
+
+function renderWinChart() {
+  const svg = document.getElementById("pwin-svg");
+  const hist = gameState.history || [];
+  const pts = [0.5, ...hist.map(h => h.p_win_p0)];
+  const n = pts.length;
+  const cursor = gameState.cursor ?? (n - 1);
+  const activeVal = pts[Math.min(cursor, n - 1)];
+  document.getElementById("pwin-latest").textContent = (activeVal * 100).toFixed(1) + "%";
+
+  const W = 500, H = 115, padX = 12, padY = 10;
+  const xAt = i => n <= 1 ? padX : padX + (i / (n - 1)) * (W - 2 * padX);
+  const yAt = p => padY + (1 - p) * (H - 2 * padY);
+
+  let dLine = "";
+  let dArea = `M ${xAt(0)} ${yAt(0.5)} `;
+  const circles = [];
+  for (let i = 0; i < n; i++) {
+    const x = xAt(i), y = yAt(pts[i]);
+    dLine += (i === 0 ? "M " : "L ") + `${x.toFixed(1)} ${y.toFixed(1)} `;
+    dArea += `L ${x.toFixed(1)} ${y.toFixed(1)} `;
+    const isCur = i === cursor;
+    const fill = pts[i] >= 0.5 ? '#10b981' : '#f87171';
+    const label = i === 0 ? "Start (Ply 0)" : `After T${i - 1} (${hist[i - 1].word}): ${(pts[i]*100).toFixed(1)}%`;
+    circles.push(
+      `<circle cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="${isCur ? 5.0 : 3.4}" fill="${fill}" ` +
+      `stroke="${isCur ? '#ffffff' : 'none'}" stroke-width="${isCur ? 1.8 : 0}" style="cursor:pointer;" ` +
+      `onclick="gotoPly(${i}, false)"><title>${label} — Click to jump</title></circle>`
+    );
+  }
+  dArea += `L ${xAt(n-1).toFixed(1)} ${yAt(0.5).toFixed(1)} Z`;
+
+  const curX = xAt(Math.min(cursor, n - 1)).toFixed(1);
+  svg.innerHTML = `
+    <line x1="${padX}" y1="${yAt(0.5)}" x2="${W-padX}" y2="${yAt(0.5)}" stroke="#334155" stroke-dasharray="4 4" stroke-width="1"/>
+    <line x1="${padX}" y1="${yAt(0.75)}" x2="${W-padX}" y2="${yAt(0.75)}" stroke="#1e293b" stroke-width="1"/>
+    <line x1="${padX}" y1="${yAt(0.25)}" x2="${W-padX}" y2="${yAt(0.25)}" stroke="#1e293b" stroke-width="1"/>
+    <line x1="${curX}" y1="${padY}" x2="${curX}" y2="${H-padY}" stroke="rgba(56,189,248,0.45)" stroke-width="1.2" stroke-dasharray="2 2"/>
+    <text x="4" y="${yAt(1)+6}" fill="#64748b" font-size="9">100%</text>
+    <text x="4" y="${yAt(0.5)+3}" fill="#64748b" font-size="9">50%</text>
+    <text x="4" y="${yAt(0)-2}" fill="#64748b" font-size="9">0%</text>
+    <path d="${dArea}" fill="rgba(16,185,129,0.16)"/>
+    <path d="${dLine}" fill="none" stroke="#10b981" stroke-width="2.2" stroke-linejoin="round"/>
+    ${circles.join("")}
+  `;
+}
+
+function renderUnseen() {
+  const grid = document.getElementById("unseen-grid");
+  const sub = document.getElementById("bayes-sub");
+  const counts = gameState.unseen_current || gameState.unseen_p0 || [];
+  const cp = gameState.current_player ?? 0;
+  const titleTxt = document.getElementById(`p${cp}-title`).textContent;
+  document.getElementById("unseen-title").textContent = `Unseen by ${titleTxt} (Bag + Opponent Rack)`;
+  const bActive = !!(lastBayesian && lastBayesian.active && !gameState.game_over && gameState.bag_remaining > 0);
+  if (bActive) {
+    const pr = Math.round((lastBayesian.prior_opp_prob || 0) * 100);
+    sub.innerHTML =
+      `Bayesian Rack Read after <b>${lastBayesian.opp_last_word} (+${lastBayesian.opp_last_score})</b> ` +
+      `· ${lastBayesian.kept_tiles} kept · ESS ${Math.round(lastBayesian.ess)}/${lastBayesian.pool_size} · ` +
+      `prior ${pr}% on opp rack (<span style="color:#34d399;">green = likely opp</span>, <span style="color:#7dd3fc;">blue = likely bag</span>)`;
+    sub.style.display = "block";
+  } else if (lastBayesian && lastBayesian.skip_reason && !gameState.game_over) {
+    sub.innerHTML = `<span style="color:#64748b;">Bayesian Read skipped: ${lastBayesian.skip_reason}</span>`;
+    sub.style.display = "block";
+  } else {
+    sub.style.display = "none";
+  }
+  let sum = 0;
+  grid.innerHTML = "";
+  ALPHABET.forEach((ch, idx) => {
+    const cnt = counts[idx] || 0;
+    sum += cnt;
+    const div = document.createElement("div");
+    const isHot = (ch === "?" || ch === "S" || ch === "Q" || ch === "Z" || ch === "X") && cnt > 0;
+    let bCls = "";
+    let bSpan = "";
+    if (bActive && cnt > 0 && lastBayesian.tile_opp_prob) {
+      const p = lastBayesian.tile_opp_prob[idx] ?? lastBayesian.prior_opp_prob;
+      const delta = p - lastBayesian.prior_opp_prob;
+      if (delta >= 0.07) bCls = " bayes-opp";
+      else if (delta <= -0.07) bCls = " bayes-bag";
+      const pct = Math.round(p * 100);
+      bSpan = `<span class="bprob">${pct}%</span>`;
+      div.title = `${ch}: ${cnt} unseen · Bayesian P(on opp rack) = ${pct}% (prior ${Math.round(lastBayesian.prior_opp_prob*100)}%)`;
+    }
+    div.className = "unseen-pill" + (cnt === 0 ? " zero" : "") + (isHot ? " hot" : "") + bCls;
+    div.innerHTML = `<span class="tchar">${ch}</span><span><b>${cnt}</b>${bSpan}</span>`;
+    grid.appendChild(div);
+  });
+  document.getElementById("unseen-total-lbl").textContent = `${sum} unseen`;
+}
+
+function clearQueuedDraws() {
+  queuedDraws = [];
+  renderBagPicker();
+}
+
+function addQueuedDraw(ch) {
+  if (!gameState || gameState.game_over || queuedDraws.length >= 7) return;
+  const idx = ALPHABET.indexOf(ch);
+  if (idx < 0) return;
+  const bagCnt = (gameState.bag_counts || [])[idx] || 0;
+  const already = queuedDraws.filter(x => x === ch).length;
+  if (already >= bagCnt) return;
+  queuedDraws.push(ch);
+  renderBagPicker();
+}
+
+function removeQueuedDraw(pos) {
+  queuedDraws.splice(pos, 1);
+  renderBagPicker();
+}
+
+function renderBagPicker() {
+  const card = document.getElementById("bag-picker-card");
+  if (!gameState) { card.style.display = "none"; return; }
+  const mode = document.getElementById("sel-mode").value;
+  const visible = document.getElementById("peek-toggle").checked || mode === "gcg_explore" || mode === "ai_vs_ai";
+  card.style.display = visible ? "block" : "none";
+  if (!visible) return;
+
+  const bagCounts = gameState.bag_counts || [];
+  const totalBag = gameState.bag_remaining ?? bagCounts.reduce((a, b) => a + b, 0);
+  document.getElementById("bag-picker-total").textContent = `${totalBag} in bag`;
+
+  // Prune any stale queued tiles if bag counts shrank
+  const used = {};
+  queuedDraws = queuedDraws.filter(ch => {
+    const idx = ALPHABET.indexOf(ch);
+    const maxCnt = idx >= 0 ? (bagCounts[idx] || 0) : 0;
+    const cur = used[ch] || 0;
+    if (cur < maxCnt) { used[ch] = cur + 1; return true; }
+    return false;
+  });
+
+  const qRow = document.getElementById("draw-queue-row");
+  const qChips = document.getElementById("draw-queue-chips");
+  const btnClear = document.getElementById("btn-clear-draws");
+  qRow.classList.toggle("active", queuedDraws.length > 0);
+  btnClear.style.display = queuedDraws.length > 0 ? "inline-block" : "none";
+
+  if (queuedDraws.length === 0) {
+    qChips.innerHTML = `<span style="color:#64748b;font-style:italic;">Random — click remaining bag tiles below to force the mover's next draw</span>`;
+  } else {
+    qChips.innerHTML = "";
+    queuedDraws.forEach((ch, pos) => {
+      const chip = document.createElement("span");
+      chip.className = "queued-chip";
+      chip.title = "Click to remove from queued draw";
+      chip.innerHTML = `${ch}<span style="opacity:0.55;font-size:0.66rem;">×</span>`;
+      chip.onclick = () => removeQueuedDraw(pos);
+      qChips.appendChild(chip);
+    });
+  }
+
+  const grid = document.getElementById("bag-picker-grid");
+  grid.innerHTML = "";
+  if (totalBag === 0) {
+    grid.innerHTML = `<span style="font-size:0.74rem;color:var(--muted);">Bag is empty — no tiles left to draw.</span>`;
+    return;
+  }
+
+  ALPHABET.forEach((ch, idx) => {
+    const cnt = bagCounts[idx] || 0;
+    if (cnt <= 0) return;
+    const qCnt = used[ch] || 0;
+    const rem = cnt - qCnt;
+    const btn = document.createElement("button");
+    btn.type = "button";
+    btn.className = "bag-chip" + (qCnt > 0 ? " has-queued" : "");
+    btn.disabled = rem <= 0 || queuedDraws.length >= 7 || gameState.game_over;
+    btn.title = rem > 0 ? `Queue '${ch}' for the next draw (${rem} left in bag)` : `All '${ch}' tiles already queued`;
+    btn.innerHTML = `<span>${ch}</span><span class="cnt">×${rem}</span>`;
+    btn.onclick = () => addQueuedDraw(ch);
+    grid.appendChild(btn);
+  });
+}
+
+function renderMoveLog() {
+  const tb = document.getElementById("tbody-log");
+  const hist = gameState.history || [];
+  const cursor = gameState.cursor ?? hist.length;
+  const maxPly = gameState.max_ply ?? hist.length;
+  document.getElementById("ply-indicator").textContent = `${cursor} / ${maxPly}`;
+
+  const banner = document.getElementById("history-banner");
+  const btnFork = document.getElementById("btn-reset-fork");
+  const btnOrig = document.getElementById("btn-restore-gcg");
+  const btnLatest = document.getElementById("btn-jump-latest");
+  const inVar = !!gameState.in_variation;
+  const hasMain = !!gameState.has_mainline;
+  const forkPly = gameState.fork_ply ?? 0;
+
+  if (inVar) {
+    banner.classList.add("variation");
+    document.getElementById("history-banner-txt").textContent =
+      `What-If Variation branched from Ply ${forkPly} (viewing ${cursor} / ${maxPly}) — Original .gcg preserved!`;
+    btnFork.textContent = `↺ Reset to Fork (Ply ${forkPly})`;
+    btnFork.style.display = "inline-block";
+    btnOrig.style.display = "inline-block";
+    btnLatest.style.display = cursor < maxPly ? "inline-block" : "none";
+    banner.style.display = "flex";
+  } else if (cursor < maxPly || hasMain) {
+    banner.classList.remove("variation");
+    document.getElementById("history-banner-txt").textContent = hasMain
+      ? `Original .gcg Mainline — Ply ${cursor} / ${maxPly} (play any move to fork a lossless What-If variation)`
+      : `Re-exploring Ply ${cursor} / ${maxPly} — play or step any move to branch from here.`;
+    btnFork.style.display = "none";
+    btnOrig.style.display = "none";
+    btnLatest.style.display = cursor < maxPly ? "inline-block" : "none";
+    banner.style.display = "flex";
+  } else {
+    banner.style.display = "none";
+  }
+
+  const rows = [];
+  for (let i = hist.length - 1; i >= 0; i--) {
+    const h = hist[i];
+    const plyAfter = i + 1;
+    const isCur = cursor === plyAfter;
+    const varTag = (inVar && i >= forkPly) ? `<span class="var-badge">VAR</span>` : "";
+    rows.push(`
+      <tr class="log-row${isCur ? ' active-ply' : ''}" onclick="gotoPly(${plyAfter}, false)"
+          title="Click to jump to board after T${h.turn} (${h.word})">
+        <td>${h.turn}</td>
+        <td>P${h.player} <span style="color:var(--muted);font-size:0.72rem;">${h.actor}</span></td>
+        <td class="word-cell">${h.word}${varTag}</td>
+        <td>+${h.score}</td>
+        <td>${(h.p_win_p0 * 100).toFixed(1)}%</td>
+        <td style="color:var(--muted);">${h.eval_us > 0 ? fmtUs(h.movegen_us + h.eval_us) : "—"}</td>
+        <td>
+          <button class="mini-btn" onclick="event.stopPropagation(); gotoPly(${i}, true);"
+                  title="Jump right BEFORE T${h.turn} and open Top-5 AI Inspector">↺ Before</button>
+        </td>
+      </tr>
+    `);
+  }
+  rows.push(`
+    <tr class="log-row${cursor === 0 ? ' active-ply' : ''}" onclick="gotoPly(0, true)"
+        title="Jump to Turn 0 opening position">
+      <td>—</td>
+      <td style="color:var(--muted);">Start</td>
+      <td class="word-cell" style="color:var(--muted);">Opening Position</td>
+      <td>0</td>
+      <td>50.0%</td>
+      <td style="color:var(--muted);">—</td>
+      <td><button class="mini-btn" onclick="event.stopPropagation(); gotoPly(0, true);">↺ Inspect</button></td>
+    </tr>
+  `);
+  tb.innerHTML = rows.join("");
+}
+
+function renderState() {
+  if (!gameState) return;
+  const mode = document.getElementById("sel-mode").value;
+  const peek = document.getElementById("peek-toggle").checked || mode === "ai_vs_ai" || mode === "gcg_explore" || gameState.game_over;
+
+  document.getElementById("hdr-model").textContent = `ONNX · ${gameState.model}`;
+  document.getElementById("score-0").textContent = gameState.scores[0];
+  document.getElementById("score-1").textContent = gameState.scores[1];
+  document.getElementById("meta-turn").textContent = gameState.turn;
+  document.getElementById("meta-bag").textContent = gameState.bag_remaining;
+  const b0 = BOT_SHORT_LABELS[document.getElementById("sel-bot-0").value] || "AI";
+  const b1 = BOT_SHORT_LABELS[document.getElementById("sel-bot-1").value] || "AI";
+  const gcgNames = gameState.player_names || ["", ""];
+  const p0Disp = gcgNames[0] ? gcgNames[0] : (mode === "ai_vs_ai" ? b0 : "Human");
+  const p1Disp = gcgNames[1] ? gcgNames[1] : b1;
+  document.getElementById("p0-title").textContent = `P0 · ${p0Disp}`;
+  document.getElementById("rack0-label").textContent = `P0 (${p0Disp})`;
+  document.getElementById("p1-title").textContent = `P1 · ${p1Disp}`;
+  document.getElementById("rack1-label").textContent = `P1 (${p1Disp})`;
+
+  document.getElementById("score-box-0").classList.toggle("active", !gameState.game_over && gameState.current_player === 0);
+  document.getElementById("score-box-1").classList.toggle("active", !gameState.game_over && gameState.current_player === 1);
+  document.getElementById("p0-turn-badge").textContent = !gameState.game_over && gameState.current_player === 0 ? "● TO MOVE" : "";
+  document.getElementById("p1-turn-badge").textContent = !gameState.game_over && gameState.current_player === 1 ? "● TO MOVE" : "";
+
+  const statusEl = document.getElementById("meta-status");
+  if (gameState.game_over) {
+    const w = gameState.scores[0] > gameState.scores[1] ? "P0 Wins!" : (gameState.scores[1] > gameState.scores[0] ? "P1 Wins!" : "Tie Game!");
+    statusEl.textContent = w;
+    stopAutoPlay();
+  } else {
+    statusEl.textContent = "";
+  }
+
+  renderBoard();
+  const cp = gameState.current_player;
+  const canSelectP0 = (mode === "human_vs_ai" || mode === "gcg_explore") && !gameState.game_over && cp === 0 && gameState.can_exchange;
+  const canSelectP1 = mode === "gcg_explore" && !gameState.game_over && cp === 1 && gameState.can_exchange;
+  if (!canSelectP0 && !canSelectP1) selectedSwapIndices.clear();
+  renderRack("rack0", gameState.racks[0], false, canSelectP0);
+  renderRack("rack1", gameState.racks[1], !peek, canSelectP1);
+  updateExchangeButton();
+  renderWinChart();
+  renderUnseen();
+  renderBagPicker();
+  renderMoveLog();
+}
+
+function renderTopMoves(data) {
+  document.getElementById("stat-movegen").textContent = fmtUs(data.movegen_us);
+  document.getElementById("stat-eval").textContent = fmtUs(data.eval_us);
+  document.getElementById("stat-legal").textContent = data.legal_count ?? "—";
+  if (data.bot_name) document.getElementById("stat-bot").textContent = data.bot_name;
+  if (data.bayesian !== undefined) {
+    lastBayesian = data.bayesian;
+    if (gameState) renderUnseen();
+  }
+
+  const tb = document.getElementById("tbody-ai");
+  const pinErrEl = document.getElementById("pin-error");
+  if (data.pin_error) {
+    pinErrEl.textContent = data.pin_error;
+    pinErrEl.style.display = "block";
+  } else {
+    pinErrEl.style.display = "none";
+  }
+
+  const moves = data.top_moves || [];
+  const extras = data.extra_moves || [];
+  if (!moves.length && !extras.length) {
+    tb.innerHTML = `<tr><td colspan="8" style="color:var(--muted);text-align:center;padding:14px;">No legal moves (PASS).</td></tr>`;
+    return;
+  }
+
+  const isEndgame = data.bot_name && data.bot_name.startsWith("EndgameSolver");
+  const isPreEg = data.bot_name && data.bot_name.startsWith("PreEndgame");
+
+  const makeRow = (m, fallbackIdx) => {
+    const tr = document.createElement("tr");
+    tr.className = "move-row" + (m.is_played ? " played-row" : (m.is_pinned ? " pinned-row" : ""));
+    const delta = (m.p_win_2ply - m.p_win_1ply) * 100;
+    const deltaHtml = Math.abs(delta) >= 0.1
+      ? `<span class="${delta >= 0 ? 'delta-pos' : 'delta-neg'}" style="font-size:0.72rem;margin-left:3px;">(${delta >= 0 ? '+' : ''}${delta.toFixed(1)}%)</span>`
+      : "";
+    const posHtml = m.is_exchange
+      ? `<span class="swap-badge">SWAP</span>`
+      : (m.is_pass ? `<span class="swap-badge">PASS</span>` : `<span style="color:var(--muted);">(${m.row},${m.col}) ${m.dir}</span>`);
+    let thirdCol = "—";
+    if (isEndgame) {
+      const sp = Math.round(m.avg_spread || 0);
+      thirdCol = `<b class="${sp >= 0 ? 'delta-pos' : 'delta-neg'}">${sp >= 0 ? '+' : ''}${sp} exact</b>`;
+    } else if (isPreEg) {
+      const sp = (m.avg_spread || 0).toFixed(1);
+      thirdCol = `<span class="${m.avg_spread >= 0 ? 'delta-pos' : 'delta-neg'}">${m.avg_spread >= 0 ? '+' : ''}${sp}</span> <span style="color:var(--muted);font-size:0.7rem;">(${m.avg_opp_score.toFixed(0)})</span>`;
+    } else if (m.avg_opp_score > 0) {
+      thirdCol = m.avg_opp_score.toFixed(1);
+    }
+    const badges =
+      (m.is_played ? `<span class="played-badge" title="Move actually played at this ply">PLAYED</span>` : "") +
+      (m.is_pinned ? `<span class="pinned-badge" title="User-evaluated pinned move">EVAL</span>` : "");
+    const rankLbl = m.rank && m.rank > 0 ? m.rank : (fallbackIdx + 1);
+    tr.innerHTML = `
+      <td>${rankLbl}</td>
+      <td class="word-cell">${m.word}${badges}</td>
+      <td>${posHtml}</td>
+      <td><b>+${m.score}</b></td>
+      <td style="color:#fde68a;">${m.leave || "—"}</td>
+      <td>${(m.p_win_1ply * 100).toFixed(1)}%</td>
+      <td><b>${(m.p_win_2ply * 100).toFixed(1)}%</b>${deltaHtml}</td>
+      <td style="color:var(--muted);">${thirdCol}</td>
+    `;
+    tr.onmouseenter = () => { ghostCells = m.cells || []; renderBoard(); };
+    tr.onmouseleave = () => { ghostCells = []; renderBoard(); };
+    tr.onclick = () => playCandidateMove(m);
+    return tr;
+  };
+
+  tb.innerHTML = "";
+  moves.forEach((m, i) => tb.appendChild(makeRow(m, i)));
+  if (extras.length) {
+    const divTr = document.createElement("tr");
+    divTr.className = "divider-row";
+    divTr.innerHTML = `<td colspan="8">Played / Evaluated Move(s) Outside Top ${moves.length} — Evaluated on Identical Worlds</td>`;
+    tb.appendChild(divTr);
+    extras.forEach((m, i) => tb.appendChild(makeRow(m, moves.length + i)));
+  }
+}
+
+async function api(path, body) {
+  const opts = body !== undefined
+    ? { method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify(body) }
+    : { method: "GET" };
+  const res = await fetch(path, opts);
+  const data = await res.json();
+  if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`);
+  return data;
+}
+
+async function loadState() {
+  gameState = await api("/api/state");
+  renderState();
+  await refreshAnalysis();
+}
+
+async function newGame(randomSeed) {
+  stopAutoPlay();
+  showError("");
+  ghostCells = [];
+  queuedDraws = [];
+  lastBayesian = null;
+  resetPinState();
+  const seed = randomSeed ? Math.floor(Math.random() * 900000) + 1000 : (parseInt(document.getElementById("in-seed").value, 10) || 42);
+  document.getElementById("in-seed").value = seed;
+  gameState = await api("/api/new_game", { seed });
+  renderState();
+  await refreshAnalysis();
+  if (activeTab === "legal") await loadLegalMoves();
+}
+
+function resetPinState() {
+  pinnedQuery = "";
+  pinnedExact = null;
+  const inp = document.getElementById("in-pin-move");
+  if (inp) inp.value = "";
+  const clr = document.getElementById("btn-clear-pin");
+  if (clr) clr.style.display = "none";
+  const pe = document.getElementById("pin-error");
+  if (pe) pe.style.display = "none";
+}
+
+function clearPinnedMove() {
+  resetPinState();
+  refreshAnalysis();
+}
+
+function evaluatePinnedQuery() {
+  const q = document.getElementById("in-pin-move").value.trim();
+  pinnedQuery = q;
+  pinnedExact = null;
+  document.getElementById("btn-clear-pin").style.display = q ? "inline-block" : "none";
+  refreshAnalysis();
+}
+
+function pinExactMove(m) {
+  pinnedQuery = "";
+  pinnedExact = { row: m.row, col: m.col, dir: m.dir, word: m.word };
+  document.getElementById("in-pin-move").value = `${m.word} (${m.row},${m.col} ${m.dir})`;
+  document.getElementById("btn-clear-pin").style.display = "inline-block";
+  switchTab("ai");
+  refreshAnalysis();
+}
+
+async function refreshAnalysis() {
+  if (!gameState || gameState.game_over) return;
+  try {
+    const payload = { ...botPayload(), limit: 10 };
+    if (pinnedExact) {
+      payload.pin_row = pinnedExact.row;
+      payload.pin_col = pinnedExact.col;
+      payload.pin_dir = pinnedExact.dir;
+      payload.pin_word = pinnedExact.word;
+    } else if (pinnedQuery) {
+      payload.pin_query = pinnedQuery;
+    }
+    const data = await api("/api/analyze", payload);
+    renderTopMoves(data);
+  } catch (e) {
+    showError(e.message);
+  }
+}
+
+async function stepAiMove() {
+  if (!gameState || gameState.game_over || aiBusy) return;
+  aiBusy = true;
+  showError("");
+  ghostCells = [];
+  try {
+    const reshuffle_bag = document.getElementById("reshuffle-branch-toggle").checked;
+    const force_draw = queuedDraws.join("");
+    const payload = force_draw
+      ? { ...botPayload(), reshuffle_bag, force_draw }
+      : { ...botPayload(), reshuffle_bag };
+    const data = await api("/api/ai_move", payload);
+    queuedDraws = [];
+    resetPinState();
+    gameState = data.state;
+    renderState();
+    renderTopMoves(data);
+    if (!gameState.game_over) {
+      if (activeTab === "legal") await loadLegalMoves();
+      await refreshAnalysis();
+    }
+  } catch (e) {
+    showError(e.message);
+    stopAutoPlay();
+  } finally {
+    aiBusy = false;
+  }
+}
+
+async function playCandidateMove(m) {
+  if (!gameState || gameState.game_over) return;
+  showError("");
+  ghostCells = [];
+  selectedSwapIndices.clear();
+  try {
+    const reshuffle_bag = document.getElementById("reshuffle-branch-toggle").checked;
+    const force_draw = queuedDraws.join("");
+    const payload = m.is_exchange
+      ? { exchange: m.exchange_tiles, reshuffle_bag }
+      : { row: m.row, col: m.col, dir: m.dir, word: m.word, reshuffle_bag };
+    if (force_draw) payload.force_draw = force_draw;
+    const res = await api("/api/play_move", payload);
+    queuedDraws = [];
+    resetPinState();
+    gameState = res.state;
+    renderState();
+    if (!gameState.game_over && document.getElementById("sel-mode").value === "human_vs_ai" && gameState.current_player === 1) {
+      await stepAiMove();
+    } else {
+      await refreshAnalysis();
+      if (activeTab === "legal") await loadLegalMoves();
+    }
+  } catch (e) {
+    showError(e.message);
+  }
+}
+
+async function playSelectedExchange() {
+  if (!gameState || !gameState.can_exchange || selectedSwapIndices.size === 0) return;
+  const cp = gameState.current_player ?? 0;
+  const rackStr = gameState.racks[cp];
+  const letters = Array.from(selectedSwapIndices)
+    .sort((a, b) => a - b)
+    .map(i => rackStr[i])
+    .join("");
+  await playCandidateMove({ is_exchange: true, exchange_tiles: letters });
+}
+
+async function playManualMove() {
+  const row = parseInt(document.getElementById("in-row").value, 10);
+  const col = parseInt(document.getElementById("in-col").value, 10);
+  const dir = document.getElementById("in-dir").value;
+  const word = document.getElementById("in-word").value.trim();
+  if (!word) { showError("Enter a word to play (or click a suggested move in the table!)."); return; }
+  await playCandidateMove({ row, col, dir, word });
+  document.getElementById("in-word").value = "";
+}
+
+async function playPass() {
+  if (!gameState || gameState.game_over) return;
+  showError("");
+  ghostCells = [];
+  const reshuffle_bag = document.getElementById("reshuffle-branch-toggle").checked;
+  const res = await api("/api/play_move", { pass: true, reshuffle_bag });
+  gameState = res.state;
+  renderState();
+  if (!gameState.game_over && document.getElementById("sel-mode").value === "human_vs_ai" && gameState.current_player === 1) {
+    await stepAiMove();
+  } else {
+    await refreshAnalysis();
+  }
+}
+
+async function loadLegalMoves() {
+  if (!gameState || gameState.game_over) return;
+  const filter = document.getElementById("legal-filter").value.trim();
+  const data = await api("/api/legal_moves", { filter, limit: 50 });
+  document.getElementById("legal-count-lbl").textContent = `${data.total} legal`;
+  const tb = document.getElementById("tbody-legal");
+  tb.innerHTML = "";
+  (data.moves || []).forEach(m => {
+    const tr = document.createElement("tr");
+    tr.className = "move-row";
+    tr.innerHTML = `<td class="word-cell">${m.word}</td><td style="color:var(--muted);">(${m.row},${m.col}) ${m.dir}</td><td><b>+${m.score}</b></td><td style="color:#fde68a;">${m.leave || "—"}</td><td><button class="mini-btn" title="Evaluate this exact placement in the AI Inspector">⚡ Eval</button></td>`;
+    tr.querySelector("button").onclick = (ev) => { ev.stopPropagation(); pinExactMove(m); };
+    tr.onmouseenter = () => { ghostCells = m.cells || []; renderBoard(); };
+    tr.onmouseleave = () => { ghostCells = []; renderBoard(); };
+    tr.onclick = () => playCandidateMove(m);
+    tb.appendChild(tr);
+  });
+}
+
+function switchTab(tab) {
+  activeTab = tab;
+  ["ai", "legal", "log"].forEach(t => {
+    document.getElementById("tab-" + t).classList.toggle("active", t === tab);
+    document.getElementById("pane-" + t).style.display = t === tab ? "block" : "none";
+  });
+  if (tab === "legal") loadLegalMoves();
+}
+
+function onBotChange(slot) {
+  const sel = document.getElementById(`sel-bot-${slot}`).value;
+  if (sel === "search3") {
+    document.getElementById(`in-m-${slot}`).value = 8;
+    document.getElementById(`in-k-${slot}`).value = 16;
+  } else if (sel === "search") {
+    document.getElementById(`in-m-${slot}`).value = 8;
+    document.getElementById(`in-k-${slot}`).value = 8;
+  }
+  updateBotControlVisibility();
+  renderState();
+  refreshAnalysis();
+}
+
+function swapAiBots() {
+  const fields = ["sel-bot", "in-m", "in-k"];
+  fields.forEach(f => {
+    const a = document.getElementById(`${f}-0`);
+    const b = document.getElementById(`${f}-1`);
+    const tmp = a.value;
+    a.value = b.value;
+    b.value = tmp;
+  });
+  updateBotControlVisibility();
+  renderState();
+  refreshAnalysis();
+}
+
+function onModeChange() {
+  stopAutoPlay();
+  const mode = document.getElementById("sel-mode").value;
+  // When switching into AI vs AI Arena and both bots are identical, default P1 to StaticLeave_v1 for an instant matchup!
+  if (mode === "ai_vs_ai" && document.getElementById("sel-bot-0").value === document.getElementById("sel-bot-1").value) {
+    document.getElementById("sel-bot-1").value = "leave";
+  }
+  updateBotControlVisibility();
+  renderState();
+  refreshAnalysis();
+}
+
+function stopAutoPlay() {
+  if (autoTimer) { clearInterval(autoTimer); autoTimer = null; }
+  document.getElementById("btn-autoplay").textContent = "Auto-Play";
+}
+
+function toggleAutoPlay() {
+  if (autoTimer) { stopAutoPlay(); return; }
+  const modeSel = document.getElementById("sel-mode");
+  if (modeSel.value !== "ai_vs_ai") {
+    modeSel.value = "ai_vs_ai";
+    if (document.getElementById("sel-bot-0").value === document.getElementById("sel-bot-1").value) {
+      document.getElementById("sel-bot-1").value = "leave";
+    }
+    updateBotControlVisibility();
+  }
+  renderState();
+  document.getElementById("btn-autoplay").textContent = "Pause Auto";
+  autoTimer = setInterval(async () => {
+    if (!gameState || gameState.game_over) { stopAutoPlay(); return; }
+    await stepAiMove();
+  }, 450);
+}
+
+async function returnToMainline(ply) {
+  if (!gameState || !gameState.has_mainline) return;
+  stopAutoPlay();
+  showError("");
+  ghostCells = [];
+  selectedSwapIndices.clear();
+  queuedDraws = [];
+  lastBayesian = null;
+  resetPinState();
+  try {
+    const res = await api("/api/return_to_mainline", { ply });
+    gameState = res.state;
+    renderState();
+    if (!gameState.game_over) {
+      await refreshAnalysis();
+      if (activeTab === "legal") await loadLegalMoves();
+    }
+  } catch (e) {
+    showError(e.message);
+  }
+}
+
+async function gotoPly(ply, openInspector) {
+  if (!gameState) return;
+  stopAutoPlay();
+  showError("");
+  ghostCells = [];
+  selectedSwapIndices.clear();
+  queuedDraws = [];
+  lastBayesian = null;
+  resetPinState();
+  try {
+    const res = await api("/api/goto_turn", { ply });
+    gameState = res.state;
+    renderState();
+    if (openInspector) switchTab("ai");
+    if (!gameState.game_over) {
+      await refreshAnalysis();
+      if (activeTab === "legal") await loadLegalMoves();
+    }
+  } catch (e) {
+    showError(e.message);
+  }
+}
+
+async function stepPly(delta) {
+  if (!gameState) return;
+  const cur = gameState.cursor ?? 0;
+  const maxP = gameState.max_ply ?? 0;
+  const next = Math.max(0, Math.min(maxP, cur + delta));
+  if (next !== cur) await gotoPly(next, false);
+}
+
+document.addEventListener("keydown", e => {
+  const tag = (e.target && e.target.tagName) || "";
+  if (tag === "INPUT" || tag === "SELECT" || tag === "TEXTAREA") return;
+  if (e.key === "ArrowLeft") { e.preventDefault(); stepPly(-1); }
+  else if (e.key === "ArrowRight") { e.preventDefault(); stepPly(1); }
+});
+
+async function openGcgModal(kind) {
+  stopAutoPlay();
+  const modal = document.getElementById("gcg-modal");
+  const ta = document.getElementById("gcg-textarea");
+  const err = document.getElementById("gcg-error");
+  err.style.display = "none";
+  document.getElementById("gcg-copy-status").textContent = "";
+
+  if (kind === "export") {
+    document.getElementById("gcg-modal-title").textContent = "Export Game (.gcg)";
+    document.getElementById("gcg-modal-desc").textContent =
+      "Standard Quackle / Woogles.io .gcg transcript of the current game.";
+    document.getElementById("gcg-import-actions").style.display = "none";
+    document.getElementById("gcg-export-actions").style.display = "flex";
+    ta.readOnly = true;
+    ta.value = "Loading...";
+    modal.classList.add("open");
+    try {
+      const res = await fetch("/api/export_gcg");
+      ta.value = await res.text();
+    } catch (e) {
+      ta.value = "";
+      err.textContent = e.message;
+      err.style.display = "block";
+    }
+  } else {
+    document.getElementById("gcg-modal-title").textContent = "Import Game (.gcg)";
+    document.getElementById("gcg-modal-desc").textContent =
+      "Paste any Quackle, Woogles.io, or Cross-Tables .gcg transcript (or upload a .gcg file) to reconstruct all turns, plot the win-probability timeline, and analyze every move with 3-ply AI.";
+    document.getElementById("gcg-import-actions").style.display = "flex";
+    document.getElementById("gcg-export-actions").style.display = "none";
+    ta.readOnly = false;
+    ta.value = "";
+    modal.classList.add("open");
+    ta.focus();
+  }
+}
+
+function closeGcgModal() {
+  document.getElementById("gcg-modal").classList.remove("open");
+}
+
+function loadGcgFile(ev) {
+  const f = ev.target.files && ev.target.files[0];
+  if (!f) return;
+  const reader = new FileReader();
+  reader.onload = () => { document.getElementById("gcg-textarea").value = reader.result || ""; };
+  reader.readAsText(f);
+  ev.target.value = "";
+}
+
+function fillSampleGcg() {
+  document.getElementById("gcg-textarea").value = [
+    "#character-encoding UTF-8",
+    "#player1 Alice Alice",
+    "#player2 Bob Bob",
+    ">Alice: AEHINNP 8D PINNAE +22 22",
+    ">Bob: HRRRTV? -HRRTV +0 0",
+    ">Alice: EEEIINN D8 (P)IE +10 32",
+    ">Bob: EEFFIR? 10B FIEF +22 22",
+    ">Alice: EEHNNQT 9E EH +15 47",
+    ">Bob: EEEIRT? B10 (F)REsHER +68 90",
+  ].join("\n");
+}
+
+async function submitImportGcg() {
+  const txt = document.getElementById("gcg-textarea").value.trim();
+  const err = document.getElementById("gcg-error");
+  if (!txt) {
+    err.textContent = "Paste a .gcg transcript or upload a .gcg file first.";
+    err.style.display = "block";
+    return;
+  }
+  try {
+    const res = await fetch("/api/import_gcg", {
+      method: "POST",
+      headers: {"Content-Type": "text/plain; charset=utf-8"},
+      body: txt,
+    });
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`);
+    gameState = data.state;
+    queuedDraws = [];
+    resetPinState();
+    document.getElementById("sel-mode").value = "gcg_explore";
+    document.getElementById("peek-toggle").checked = true;
+    updateBotControlVisibility();
+    closeGcgModal();
+    renderState();
+    switchTab("log");
+    if (!gameState.game_over) await refreshAnalysis();
+  } catch (e) {
+    err.textContent = e.message;
+    err.style.display = "block";
+  }
+}
+
+async function copyGcgText() {
+  const txt = document.getElementById("gcg-textarea").value;
+  try {
+    await navigator.clipboard.writeText(txt);
+    document.getElementById("gcg-copy-status").textContent = "Copied!";
+  } catch {
+    document.getElementById("gcg-textarea").select();
+    document.execCommand("copy");
+    document.getElementById("gcg-copy-status").textContent = "Copied!";
+  }
+}
+
+function downloadGcgFile() {
+  const txt = document.getElementById("gcg-textarea").value;
+  const blob = new Blob([txt], {type: "text/plain;charset=utf-8"});
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = `scrabble_game_${gameState ? gameState.seed : 0}.gcg`;
+  a.click();
+  URL.revokeObjectURL(url);
+}
+
+initBoardDom();
+updateBotControlVisibility();
+newGame(true);
+</script>
+</body>
+</html>

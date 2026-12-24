@@ -13,7 +13,7 @@ primary_region = 'iad'
   MAX_CONCURRENT_SEARCHES = '2'
   MAX_SESSIONS = '64'
   PORT = '8080'
-  SEARCH_THREADS = '2'
+  SEARCH_THREADS = '8'
 
 [http_service]
   internal_port = 8080
@@ -36,5 +36,6 @@ primary_region = 'iad'
     path = '/healthz'
 
 [[vm]]
-  memory = '1gb'
-  cpus = 2
+  cpu_kind = 'shared'
+  memory = '2gb'
+  cpus = 8

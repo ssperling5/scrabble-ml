@@ -1,5 +1,7 @@
 # scrabble-ml
 
+**Live Playable Demo & Analyzer:** **[tile-engine.dev](https://tile-engine.dev)** *(C++20 + ONNX Runtime INT8 on Fly.io — ~50 ms midgame, ~1 s pre-endgame, ~100 ms exact αβ endgame)*
+
 A high-performance **C++20 + PyTorch** Scrabble AI engine featuring a **GADDAG** move generator (`~4M` moves/sec), GPU-trained neural win-probability networks deployed via **C++ ONNX Runtime (INT8)**, **3-ply imperfect-information search** with **Cumulative Sequential Halving pre-endgame**, **exact αβ endgame solving**, **Bayesian SIR opponent rack inference**, and an interactive web analysis suite (`.gcg` explorer, What-If forking, live rack editor).
 
 > **Headline External Validation:** Against **MAGPIE** (one of the strongest open-source C Scrabble engines, running 2-ply simulation + exact endgame), **`scrabble-ml` (`Search_v4` 3-ply + `ValueMLP_v3.5` INT8) achieved `70 W – 70 L` (`50.0%`, `0.0 Elo`) across 140 paired duplicate games** (including **`50–50`** in a 100-game zero-fallback `ENABLE1` match), beat **MAGPIE Static (`HastyBot`-level) `11–9` (`+35 Elo`)**, and earned **`2,138` / `2,050`** estimated tournament ratings (`0` large mistakes) in **Macondo's Game Analyzer**.

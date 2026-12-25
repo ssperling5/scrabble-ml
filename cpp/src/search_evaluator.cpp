@@ -257,6 +257,151 @@ void fill_mover_leave_slice(const Rack& leave, std::array<float, kScalarFeatureD
     return {legal_moves[best_idx], best_leave, best_went_out, best_lv};
 }
 
+[[nodiscard]] bool move_hits_open_tw(const Board& board, const Move& m) noexcept {
+    if (m.is_pass || m.is_exchange || m.word_len == 0) return false;
+    const int dr = (m.dir == Direction::Down) ? 1 : 0;
+    const int dc = (m.dir == Direction::Across) ? 1 : 0;
+    for (uint8_t i = 0; i < m.word_len; ++i) {
+        const int r = static_cast<int>(m.row) + static_cast<int>(i) * dr;
+        const int c = static_cast<int>(m.col) + static_cast<int>(i) * dc;
+        if (is_empty(board.at(r, c)) && kBonusGrid[static_cast<size_t>(r)][static_cast<size_t>(c)] == Bonus::TW) {
+            return true;
+        }
+    }
+    return false;
+}
+
+[[nodiscard]] bool same_threat_move(const Move& a, const Move& b) noexcept {
+    return a.row == b.row && a.col == b.col && a.dir == b.dir &&
+           a.word_len == b.word_len && a.score == b.score &&
+           a.is_pass == b.is_pass && a.is_exchange == b.is_exchange &&
+           a.tiles == b.tiles;
+}
+
+struct ThreatAggregate {
+    float bingo_prob{0.0f};
+    float high_score_prob{0.0f};
+    float avg_score{0.0f};
+    std::vector<ThreatLane> lanes;
+};
+
+// Aggregates K opponent reply moves on `board` into ranked ThreatLanes grouped by (dir, row/col).
+// Ranks lanes by expected damage (`hit_prob * avg_score`) so frequent high-scoring lanes rise first.
+[[nodiscard]] ThreatAggregate summarize_threat_lanes(
+    const Board& board,
+    std::span<const Move> opp_moves,
+    size_t max_lanes = 6) {
+    ThreatAggregate agg{};
+    if (opp_moves.empty()) return agg;
+
+    const float inv_k = 1.0f / static_cast<float>(opp_moves.size());
+    int bingo_hits = 0;
+    int high_hits = 0;
+    float score_sum = 0.0f;
+
+    struct ExampleAcc {
+        Move move{};
+        int count{0};
+        bool is_bingo{false};
+    };
+    struct LaneAcc {
+        Direction dir{Direction::Across};
+        int line{0};
+        int count{0};
+        int score_sum{0};
+        int max_score{0};
+        bool hits_tw{false};
+        bool has_bingo{false};
+        std::vector<ExampleAcc> examples;
+    };
+
+    // 30 possible lanes: [0..14] = Across row 0..14, [15..29] = Down col 0..14
+    std::array<LaneAcc, 30> lanes{};
+    for (int i = 0; i < 15; ++i) {
+        lanes[static_cast<size_t>(i)].dir = Direction::Across;
+        lanes[static_cast<size_t>(i)].line = i;
+        lanes[static_cast<size_t>(15 + i)].dir = Direction::Down;
+        lanes[static_cast<size_t>(15 + i)].line = i;
+    }
+
+    for (const Move& m : opp_moves) {
+        score_sum += static_cast<float>(m.score);
+        if (m.is_pass || m.is_exchange || m.word_len == 0) continue;
+
+        const bool is_b = (m.tiles_placed >= 7);
+        if (is_b) ++bingo_hits;
+        if (m.score >= 35) ++high_hits;
+
+        const int line_idx = (m.dir == Direction::Down) ? static_cast<int>(m.col) : static_cast<int>(m.row);
+        if (line_idx < 0 || line_idx >= 15) continue;
+        LaneAcc& acc = lanes[static_cast<size_t>((m.dir == Direction::Down ? 15 : 0) + line_idx)];
+        ++acc.count;
+        acc.score_sum += static_cast<int>(m.score);
+        if (m.score > acc.max_score) acc.max_score = m.score;
+        if (is_b) acc.has_bingo = true;
+        if (move_hits_open_tw(board, m)) acc.hits_tw = true;
+
+        bool merged = false;
+        for (auto& ex : acc.examples) {
+            if (same_threat_move(ex.move, m)) {
+                ++ex.count;
+                merged = true;
+                break;
+            }
+        }
+        if (!merged) {
+            acc.examples.push_back({m, 1, is_b});
+        }
+    }
+
+    agg.bingo_prob = static_cast<float>(bingo_hits) * inv_k;
+    agg.high_score_prob = static_cast<float>(high_hits) * inv_k;
+    agg.avg_score = score_sum * inv_k;
+
+    std::vector<const LaneAcc*> active;
+    active.reserve(30);
+    for (const auto& l : lanes) {
+        if (l.count > 0) active.push_back(&l);
+    }
+
+    // Rank by expected damage (= total score mass = hit_prob * avg_score * K), tie-break by max_score
+    std::sort(active.begin(), active.end(), [](const LaneAcc* a, const LaneAcc* b) {
+        if (a->score_sum != b->score_sum) return a->score_sum > b->score_sum;
+        if (a->max_score != b->max_score) return a->max_score > b->max_score;
+        if (a->dir != b->dir) return static_cast<int>(a->dir) < static_cast<int>(b->dir);
+        return a->line < b->line;
+    });
+
+    const size_t emit_n = std::min(max_lanes, active.size());
+    agg.lanes.reserve(emit_n);
+    for (size_t i = 0; i < emit_n; ++i) {
+        const LaneAcc& l = *active[i];
+        ThreatLane tl{};
+        tl.dir = l.dir;
+        tl.line = l.line;
+        tl.hit_prob = static_cast<float>(l.count) * inv_k;
+        tl.avg_score = static_cast<float>(l.score_sum) / static_cast<float>(l.count);
+        tl.max_score = l.max_score;
+        tl.hits_tw = l.hits_tw;
+        tl.has_bingo = l.has_bingo;
+
+        // Sort lane examples: highest score first, tie-break by frequency
+        std::vector<ExampleAcc> exs = l.examples;
+        std::sort(exs.begin(), exs.end(), [](const ExampleAcc& a, const ExampleAcc& b) {
+            if (a.move.score != b.move.score) return a.move.score > b.move.score;
+            return a.count > b.count;
+        });
+        const size_t keep_ex = std::min<size_t>(3, exs.size());
+        tl.examples.reserve(keep_ex);
+        for (size_t e = 0; e < keep_ex; ++e) {
+            tl.examples.push_back({exs[e].move, static_cast<float>(exs[e].count) * inv_k, exs[e].is_bingo});
+        }
+        agg.lanes.push_back(std::move(tl));
+    }
+
+    return agg;
+}
+
 }  // namespace
 
 SearchEvaluator::SearchEvaluator(
@@ -313,6 +458,18 @@ std::vector<CandidateSearchResult> SearchEvaluator::analyze_moves(
     if (state.bag.empty() && config_.use_endgame_solver) {
         EndgameSolver solver(movegen_, config_.endgame);
         const auto solved = solver.solve(state, moves, /*exact_all_top=*/true, forced_candidates);
+
+        // Reconstruct exact opponent rack from strictly observable unseen counts (bag == 0!)
+        Rack exact_opp_rack{};
+        const auto unseen_eg = state.unseen_counts(mover);
+        for (size_t ti = 0; ti <= kBlankIndex; ++ti) {
+            for (uint8_t c = 0; c < unseen_eg[ti]; ++c) {
+                exact_opp_rack.add(static_cast<uint8_t>(ti));
+            }
+        }
+        std::vector<Move> opp_buf;
+        opp_buf.reserve(512);
+
         results.reserve(solved.candidates.size());
         for (const auto& cand : solved.candidates) {
             float p1 = cand.p_win;
@@ -325,13 +482,49 @@ std::vector<CandidateSearchResult> SearchEvaluator::analyze_moves(
                     break;
                 }
             }
-            results.push_back({
-                cand.move,
-                p1,
-                cand.p_win,
-                0.0f,
-                static_cast<float>(cand.exact_spread),
-            });
+
+            CandidateSearchResult res{};
+            res.move = cand.move;
+            res.p_win_1ply = p1;
+            res.p_win_2ply = cand.p_win;
+            res.avg_spread_2ply = static_cast<float>(cand.exact_spread);
+
+            // Populate exact 100% counterplay threats for non-go-out endgame candidates
+            if (!cand.is_go_out && !exact_opp_rack.empty()) {
+                Board b_after = state.board;
+                if (!cand.move.is_pass && !cand.move.is_exchange && cand.move.word_len > 0) {
+                    b_after.apply_move(cand.move);
+                }
+                movegen_.generate_moves(b_after, exact_opp_rack, opp_buf);
+                if (!opp_buf.empty()) {
+                    const int my_lv_pts = rack_point_sum(state.leave_after_move(mover, cand.move));
+                    std::sort(opp_buf.begin(), opp_buf.end(), [&](const Move& a, const Move& b) {
+                        const int a_go = (a.tiles_placed == exact_opp_rack.total) ? (2 * my_lv_pts + 200) : 0;
+                        const int b_go = (b.tiles_placed == exact_opp_rack.total) ? (2 * my_lv_pts + 200) : 0;
+                        return (static_cast<int>(a.score) + a_go) > (static_cast<int>(b.score) + b_go);
+                    });
+                    res.avg_opp_score = static_cast<float>(opp_buf[0].score);
+                    res.opp_bingo_prob = (opp_buf[0].tiles_placed >= 7) ? 1.0f : 0.0f;
+                    res.opp_high_score_prob = (opp_buf[0].score >= 35) ? 1.0f : 0.0f;
+                    res.threat_worlds = 1;
+                    const size_t emit = std::min<size_t>(4, opp_buf.size());
+                    res.opp_threats.reserve(emit);
+                    for (size_t e = 0; e < emit; ++e) {
+                        const Move& om = opp_buf[e];
+                        ThreatLane tl{};
+                        tl.dir = om.dir;
+                        tl.line = (om.dir == Direction::Down) ? static_cast<int>(om.col) : static_cast<int>(om.row);
+                        tl.hit_prob = 1.0f;
+                        tl.avg_score = static_cast<float>(om.score);
+                        tl.max_score = static_cast<int>(om.score);
+                        tl.hits_tw = move_hits_open_tw(b_after, om);
+                        tl.has_bingo = (om.tiles_placed >= 7);
+                        tl.examples.push_back({om, 1.0f, tl.has_bingo});
+                        res.opp_threats.push_back(std::move(tl));
+                    }
+                }
+            }
+            results.push_back(std::move(res));
         }
         return results;
     }
@@ -347,14 +540,23 @@ std::vector<CandidateSearchResult> SearchEvaluator::analyze_moves(
             }
         }
         if (best_go_out < moves.size()) {
-            results.push_back({moves[best_go_out], 1.0f, 1.0f, 0.0f, (best_val - 100.0f) * 100.0f});
+            CandidateSearchResult go_res{};
+            go_res.move = moves[best_go_out];
+            go_res.p_win_1ply = 1.0f;
+            go_res.p_win_2ply = 1.0f;
+            go_res.avg_spread_2ply = (best_val - 100.0f) * 100.0f;
+            results.push_back(std::move(go_res));
             return results;
         }
     }
 
     if (moves.size() == 1) {
         const float p1 = fast_sigmoid(scores_1ply[0]);
-        results.push_back({moves[0], p1, p1, 0.0f, 0.0f});
+        CandidateSearchResult solo{};
+        solo.move = moves[0];
+        solo.p_win_1ply = p1;
+        solo.p_win_2ply = p1;
+        results.push_back(std::move(solo));
         return results;
     }
 
@@ -599,7 +801,8 @@ std::vector<CandidateSearchResult> SearchEvaluator::analyze_moves(
                                 const std::vector<size_t>& cand_indices,
                                 const std::vector<PeWorld>& worlds,
                                 uint64_t stage_seed,
-                                bool use_embedded_ab) {
+                                bool use_embedded_ab,
+                                bool record_threats = false) {
             const size_t n_cands = cand_indices.size();
             const int n_k = static_cast<int>(worlds.size());
             std::vector<CandidateSearchResult> stage_res(n_cands);
@@ -620,6 +823,8 @@ std::vector<CandidateSearchResult> SearchEvaluator::analyze_moves(
                 float sum_win = 0.0f;
                 float sum_spread = 0.0f;
                 float sum_opp_p2 = 0.0f;
+                std::vector<Move> opp_p2_moves;
+                if (record_threats) opp_p2_moves.reserve(static_cast<size_t>(n_k));
 
                 for (int k = 0; k < n_k; ++k) {
                     const PeWorld& w = worlds[static_cast<size_t>(k)];
@@ -708,6 +913,7 @@ std::vector<CandidateSearchResult> SearchEvaluator::analyze_moves(
 
                         if (ply == 2) {
                             sum_opp_p2 += static_cast<float>(rep.move.score);
+                            if (record_threats) opp_p2_moves.push_back(rep.move);
                         }
 
                         if (rep.move.is_exchange && rep.move.word_len > 0 && bag_rem >= kRackCapacity) {
@@ -753,13 +959,20 @@ std::vector<CandidateSearchResult> SearchEvaluator::analyze_moves(
                 }
 
                 const float inv_k = 1.0f / static_cast<float>(n_k);
-                stage_res[ci] = {
-                    cand,
-                    fast_sigmoid(scores_1ply[move_idx]),
-                    sum_win * inv_k,
-                    sum_opp_p2 * inv_k,
-                    sum_spread * inv_k,
-                };
+                CandidateSearchResult res{};
+                res.move = cand;
+                res.p_win_1ply = fast_sigmoid(scores_1ply[move_idx]);
+                res.p_win_2ply = sum_win * inv_k;
+                res.avg_opp_score = sum_opp_p2 * inv_k;
+                res.avg_spread_2ply = sum_spread * inv_k;
+                if (record_threats && !opp_p2_moves.empty()) {
+                    auto agg = summarize_threat_lanes(board_after_m, opp_p2_moves, /*max_lanes=*/5);
+                    res.opp_bingo_prob = agg.bingo_prob;
+                    res.opp_high_score_prob = agg.high_score_prob;
+                    res.threat_worlds = static_cast<int>(opp_p2_moves.size());
+                    res.opp_threats = std::move(agg.lanes);
+                }
+                stage_res[ci] = std::move(res);
             };
 
             const int n_threads = std::min<int>(std::max(1, config_.search_threads), static_cast<int>(n_cands));
@@ -876,13 +1089,13 @@ std::vector<CandidateSearchResult> SearchEvaluator::analyze_moves(
                     cum_opp[m_idx] += static_cast<double>(r_res[i].avg_opp_score) * static_cast<double>(rd.add_k);
                     cum_k[m_idx] += rd.add_k;
                     const float inv = 1.0f / static_cast<float>(cum_k[m_idx]);
-                    cum_res[i] = {
-                        r_res[i].move,
-                        r_res[i].p_win_1ply,
-                        static_cast<float>(cum_win[m_idx]) * inv,
-                        static_cast<float>(cum_opp[m_idx]) * inv,
-                        static_cast<float>(cum_spread[m_idx]) * inv,
-                    };
+                    CandidateSearchResult c{};
+                    c.move = r_res[i].move;
+                    c.p_win_1ply = r_res[i].p_win_1ply;
+                    c.p_win_2ply = static_cast<float>(cum_win[m_idx]) * inv;
+                    c.avg_opp_score = static_cast<float>(cum_opp[m_idx]) * inv;
+                    c.avg_spread_2ply = static_cast<float>(cum_spread[m_idx]) * inv;
+                    cum_res[i] = std::move(c);
                 }
 
                 const auto r_rank = rank_stage_soft(cum_res, rd.spread_blend);
@@ -968,7 +1181,7 @@ std::vector<CandidateSearchResult> SearchEvaluator::analyze_moves(
 
         // Stage 2: High-precision CRN evaluation on fresh worlds with embedded bag-0 alpha-beta!
         const uint64_t stage2_seed = base_hash ^ 0xA5A5A5A55A5A5A5AULL;
-        results = run_pe_stage(stage2_order, worlds_s2, stage2_seed, config_.pre_endgame_embedded_ab);
+        results = run_pe_stage(stage2_order, worlds_s2, stage2_seed, config_.pre_endgame_embedded_ab, /*record_threats=*/true);
 
         std::sort(
             results.begin(),
@@ -1081,6 +1294,7 @@ std::vector<CandidateSearchResult> SearchEvaluator::analyze_moves(
     std::vector<float> terminal_pwin(total_slots, 0.5f);
     std::vector<float> terminal_spread(total_slots, 0.0f);
     std::vector<float> slot_opp_score(total_slots, 0.0f);
+    std::vector<Move> slot_opp_move(total_slots);
 
     const int my_score_before = state.scores[static_cast<size_t>(mover)];
     const int opp_score_before = state.scores[static_cast<size_t>(opp)];
@@ -1154,6 +1368,7 @@ std::vector<CandidateSearchResult> SearchEvaluator::analyze_moves(
             ctx.board_after_m, opp_racks[static_cast<size_t>(k)], opp_move_buf, ctx.bag_after_m, ctx.mover_leave_pts);
 
         slot_opp_score[slot] = static_cast<float>(reply.move.score);
+        slot_opp_move[slot] = reply.move;
 
         // Exact terminal check: opponent went out on reply!
         if (reply.went_out) {
@@ -1407,13 +1622,23 @@ std::vector<CandidateSearchResult> SearchEvaluator::analyze_moves(
             sum_p += slot_pwin[slot];
             sum_s += slot_spread[slot];
         }
-        results[ci] = {
-            moves[order[ci]],
-            fast_sigmoid(scores_1ply[order[ci]]),
-            sum_p * inv_k,
-            opp_scores_sum[ci] * inv_k,
-            sum_s * inv_k,
-        };
+        CandidateSearchResult res{};
+        res.move = moves[order[ci]];
+        res.p_win_1ply = fast_sigmoid(scores_1ply[order[ci]]);
+        res.p_win_2ply = sum_p * inv_k;
+        res.avg_opp_score = opp_scores_sum[ci] * inv_k;
+        res.avg_spread_2ply = sum_s * inv_k;
+        if (!cand_ctx[ci].already_went_out && effective_k > 0) {
+            const std::span<const Move> opp_slice(
+                slot_opp_move.data() + ci * static_cast<size_t>(effective_k),
+                static_cast<size_t>(effective_k));
+            auto agg = summarize_threat_lanes(cand_ctx[ci].board_after_m, opp_slice, /*max_lanes=*/5);
+            res.opp_bingo_prob = agg.bingo_prob;
+            res.opp_high_score_prob = agg.high_score_prob;
+            res.threat_worlds = effective_k;
+            res.opp_threats = std::move(agg.lanes);
+        }
+        results[ci] = std::move(res);
     }
 
     // Sort descending by 2-ply expected P(win) with exact lexicographic spread tie-break
@@ -1462,6 +1687,143 @@ Move SearchEvaluator::select_move(
     }
     const auto analyzed = analyze_moves(state, moves);
     return analyzed.empty() ? moves[0] : analyzed[0].move;
+}
+
+DirectThreatReport SearchEvaluator::analyze_direct_threats(
+    const GameState& state,
+    std::span<const SampledWorld> sampled_worlds,
+    bool bayesian_active) const {
+    DirectThreatReport report{};
+    if (state.game_over) return report;
+
+    const int mover = state.current_player;
+    const int opp = 1 - mover;
+    const auto unseen = state.unseen_counts(mover);
+    const int my_rack_pts = rack_point_sum(state.racks[static_cast<size_t>(mover)]);
+    const int bag_rem = state.bag.remaining();
+
+    // Case 1: Empty bag — opponent's rack is 100% deterministic from `unseen_counts(mover)`.
+    if (bag_rem == 0) {
+        Rack exact_opp{};
+        for (size_t ti = 0; ti <= kBlankIndex; ++ti) {
+            for (uint8_t c = 0; c < unseen[ti]; ++c) {
+                exact_opp.add(static_cast<uint8_t>(ti));
+            }
+        }
+        report.worlds = 1;
+        report.exact = true;
+        report.bayesian_active = false;
+        if (exact_opp.empty()) return report;
+
+        std::vector<Move> opp_moves;
+        opp_moves.reserve(512);
+        movegen_.generate_moves(state.board, exact_opp, opp_moves);
+        if (opp_moves.empty()) return report;
+
+        std::sort(opp_moves.begin(), opp_moves.end(), [&](const Move& a, const Move& b) {
+            const int a_go = (a.tiles_placed == exact_opp.total) ? (2 * my_rack_pts + 200) : 0;
+            const int b_go = (b.tiles_placed == exact_opp.total) ? (2 * my_rack_pts + 200) : 0;
+            if ((static_cast<int>(a.score) + a_go) != (static_cast<int>(b.score) + b_go)) {
+                return (static_cast<int>(a.score) + a_go) > (static_cast<int>(b.score) + b_go);
+            }
+            return a.score > b.score;
+        });
+
+        report.avg_opp_score = static_cast<float>(opp_moves[0].score);
+        report.bingo_prob = (opp_moves[0].tiles_placed >= 7) ? 1.0f : 0.0f;
+        report.high_score_prob = (opp_moves[0].score >= 35) ? 1.0f : 0.0f;
+
+        const size_t emit = std::min<size_t>(8, opp_moves.size());
+        report.lanes.reserve(emit);
+        for (size_t i = 0; i < emit; ++i) {
+            const Move& m = opp_moves[i];
+            ThreatLane tl{};
+            tl.dir = m.dir;
+            tl.line = (m.dir == Direction::Down) ? static_cast<int>(m.col) : static_cast<int>(m.row);
+            tl.hit_prob = 1.0f;
+            tl.avg_score = static_cast<float>(m.score);
+            tl.max_score = static_cast<int>(m.score);
+            tl.hits_tw = move_hits_open_tw(state.board, m);
+            tl.has_bingo = (m.tiles_placed >= 7);
+            tl.examples.push_back({m, 1.0f, tl.has_bingo});
+            report.lanes.push_back(std::move(tl));
+        }
+        return report;
+    }
+
+    // Case 2: Non-empty bag — evaluate opponent's best reply across W Bayesian (or uniform) racks!
+    std::vector<Rack> opp_racks;
+    if (!sampled_worlds.empty()) {
+        opp_racks.reserve(sampled_worlds.size());
+        for (const auto& w : sampled_worlds) opp_racks.push_back(w.opp_rack);
+        report.bayesian_active = bayesian_active;
+    } else {
+        std::vector<uint8_t> pool;
+        pool.reserve(100);
+        for (int ti = 0; ti <= kBlankIndex; ++ti) {
+            for (uint8_t c = 0; c < unseen[static_cast<size_t>(ti)]; ++c) {
+                pool.push_back(static_cast<uint8_t>(ti));
+            }
+        }
+        const int draw_n = std::min<int>(
+            static_cast<int>(state.racks[static_cast<size_t>(opp)].total),
+            static_cast<int>(pool.size()));
+        constexpr int kDefaultWorlds = 64;
+        opp_racks.resize(kDefaultWorlds);
+        std::mt19937_64 rng(config_.rng_seed ^ hash_state(state, mover) ^ 0x517CC1B727220A95ULL);
+        for (int w = 0; w < kDefaultWorlds; ++w) {
+            std::shuffle(pool.begin(), pool.end(), rng);
+            Rack r{};
+            for (int i = 0; i < draw_n; ++i) r.add(pool[static_cast<size_t>(i)]);
+            opp_racks[static_cast<size_t>(w)] = r;
+        }
+        report.bayesian_active = false;
+    }
+
+    const size_t num_w = opp_racks.size();
+    report.worlds = static_cast<int>(num_w);
+    if (num_w == 0) return report;
+
+    const PreparedBoard prep = movegen_.prepare_board(state.board);
+    std::vector<Move> best_replies(num_w, Move::pass());
+
+    const int n_threads = std::min<int>(
+        std::max(1, config_.search_threads),
+        static_cast<int>(num_w));
+
+    auto run_range = [&](size_t begin, size_t end) {
+        std::vector<Move> buf;
+        buf.reserve(1024);
+        for (size_t wi = begin; wi < end; ++wi) {
+            movegen_.generate_moves_prepared(prep, opp_racks[wi], buf);
+            if (bag_rem >= kRackCapacity) {
+                MoveGenerator::generate_exchanges(opp_racks[wi], buf);
+            }
+            const OppReply rep = pick_opponent_reply(state.board, opp_racks[wi], buf, bag_rem, my_rack_pts);
+            best_replies[wi] = rep.move;
+        }
+    };
+
+    if (n_threads <= 1) {
+        run_range(0, num_w);
+    } else {
+        std::vector<std::thread> workers;
+        workers.reserve(static_cast<size_t>(n_threads));
+        const size_t chunk = (num_w + static_cast<size_t>(n_threads) - 1) / static_cast<size_t>(n_threads);
+        for (int t = 0; t < n_threads; ++t) {
+            const size_t b = static_cast<size_t>(t) * chunk;
+            const size_t e = std::min(num_w, b + chunk);
+            if (b < e) workers.emplace_back(run_range, b, e);
+        }
+        for (auto& th : workers) th.join();
+    }
+
+    auto agg = summarize_threat_lanes(state.board, best_replies, /*max_lanes=*/8);
+    report.avg_opp_score = agg.avg_score;
+    report.bingo_prob = agg.bingo_prob;
+    report.high_score_prob = agg.high_score_prob;
+    report.lanes = std::move(agg.lanes);
+    return report;
 }
 
 }  // namespace scrabble

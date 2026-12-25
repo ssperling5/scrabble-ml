@@ -46,13 +46,47 @@ struct SearchConfig {
     BayesianConfig bayesian{};              // Temperature, floor, particle pool config
 };
 
-// Detailed per-candidate breakdown from 2-ply determinized search (great for analysis & Phase 6 UI!).
+// A concrete example opponent play on a threatened lane (or exact reply when bag == 0).
+struct ThreatMoveExample {
+    Move move{};
+    float hit_prob{0.0f};   // Fraction of sampled worlds choosing this exact placement/word
+    bool is_bingo{false};
+};
+
+// Aggregated opponent threat lane grouped by (Direction, row/col index).
+struct ThreatLane {
+    Direction dir{Direction::Across};
+    int line{0};            // Row index (Across) or Col index (Down), 0..14
+    float hit_prob{0.0f};   // Fraction of sampled worlds where opp's best reply lands on this lane
+    float avg_score{0.0f};  // Mean score of replies landing on this lane
+    int max_score{0};       // Highest reply score seen on this lane
+    bool hits_tw{false};    // Any reply on this lane covers an open Triple-Word square
+    bool has_bingo{false};  // Any reply on this lane uses all 7 tiles
+    std::vector<ThreatMoveExample> examples;  // Top 3 highest-scoring distinct examples on this lane
+};
+
+// Direct threats on the current board (what the opponent threatens right now if unblocked).
+struct DirectThreatReport {
+    int worlds{0};
+    bool exact{false};            // True when bag == 0 (opponent rack is 100% deterministic)
+    bool bayesian_active{false};  // True when worlds came from Bayesian SIR posterior
+    float avg_opp_score{0.0f};
+    float bingo_prob{0.0f};
+    float high_score_prob{0.0f};  // Fraction of worlds with >= 35 pt opponent reply
+    std::vector<ThreatLane> lanes;
+};
+
+// Detailed per-candidate breakdown from 2/3-ply determinized search (great for analysis & Web UI!).
 struct CandidateSearchResult {
     Move move{};
-    float p_win_1ply{0.5f};      // 1-ply ValueMLP P(win) before lookahead
-    float p_win_2ply{0.5f};      // Expected 2-ply P(win) averaged over K determinized opponent racks
-    float avg_opp_score{0.0f};   // Mean opponent counter-play score across K sampled racks
-    float avg_spread_2ply{0.0f}; // Mean expected final spread (pts)
+    float p_win_1ply{0.5f};          // 1-ply ValueMLP P(win) before lookahead
+    float p_win_2ply{0.5f};          // Expected 2/3-ply P(win) averaged over K determinized opponent racks
+    float avg_opp_score{0.0f};       // Mean opponent counter-play score across K sampled racks
+    float avg_spread_2ply{0.0f};     // Mean expected final spread (pts)
+    float opp_bingo_prob{0.0f};      // Fraction of K worlds where opp replies with a 7-tile bingo
+    float opp_high_score_prob{0.0f}; // Fraction of K worlds where opp replies with >= 35 pts
+    int threat_worlds{0};            // Number of worlds summarized in `opp_threats`
+    std::vector<ThreatLane> opp_threats;  // Top counterplay threat lanes after playing `move`
 };
 
 // Bot v3 (Imperfect-Information 2-Ply Determinized Search):
@@ -96,6 +130,14 @@ public:
         const GameState& state,
         std::span<const Move> moves,
         std::span<const Move> forced_candidates = {}) const;
+
+    // Evaluates direct opponent threats on `state.board` (before the current player moves),
+    // using `sampled_worlds` from BayesianRackSampler (or uniform unseen draws if empty;
+    // exact opponent rack when bag == 0).
+    [[nodiscard]] DirectThreatReport analyze_direct_threats(
+        const GameState& state,
+        std::span<const SampledWorld> sampled_worlds = {},
+        bool bayesian_active = false) const;
 
 private:
     const MoveGenerator& movegen_;
